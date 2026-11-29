@@ -1,12 +1,12 @@
 package com.aquinofroilan.tessera.config.export
 
-import com.lowagie.text.Document
-import com.lowagie.text.FontFactory
-import com.lowagie.text.PageSize
-import com.lowagie.text.Phrase
-import com.lowagie.text.pdf.PdfPCell
-import com.lowagie.text.pdf.PdfPTable
-import com.lowagie.text.pdf.PdfWriter
+import org.openpdf.text.Document
+import org.openpdf.text.FontFactory
+import org.openpdf.text.PageSize
+import org.openpdf.text.Phrase
+import org.openpdf.text.pdf.PdfPCell
+import org.openpdf.text.pdf.PdfPTable
+import org.openpdf.text.pdf.PdfWriter
 import org.springframework.http.HttpOutputMessage
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
