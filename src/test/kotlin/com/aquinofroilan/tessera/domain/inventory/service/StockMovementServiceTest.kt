@@ -155,6 +155,40 @@ class StockMovementServiceTest {
     }
 
     @Test
+    fun `createMovement rejects duplicate serial numbers before saving`() {
+        whenever(productRepository.findById(productId)).thenReturn(
+            Optional.of(
+                com.aquinofroilan.tessera.domain.inventory.model.Product(
+                    id = productId,
+                    sku = "SERIAL-SKU",
+                    name = "Serialized Product",
+                    listPrice = BigDecimal.TEN,
+                    priceCurrency = "USD",
+                    organizationId = orgId,
+                    isSerialized = true,
+                ),
+            ),
+        )
+        val request =
+            CreateStockMovementRequest(
+                type = StockMovementType.RECEIPT,
+                productId = productId,
+                warehouseId = warehouseId,
+                quantity = BigDecimal("2"),
+                unitCost = BigDecimal("5.50"),
+                serialNumbers = listOf("SER-001", "SER-001"),
+            )
+
+        val ex =
+            assertThrows<BusinessRuleException> {
+                stockMovementService.createMovement(request, orgId, userId)
+            }
+
+        assertThat(ex.message).contains("Serial numbers must be unique")
+        verify(productSerialRepository, never()).save(any())
+    }
+
+    @Test
     fun `createMovement RECEIPT increments counter with positive delta`() {
         mockWarehouse(allowNegativeStock = false)
         answerSave()
