@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "com.aquinofroilan"
-version = "1.10.0"
+version = "1.10.1"
 description = "Tessera an ERP System"
 
 java {
