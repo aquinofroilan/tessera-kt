@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    kotlin("jvm") version "2.3.0"
+    kotlin("jvm") version "2.4.21"
     kotlin("plugin.spring") version "2.3.0"
     kotlin("plugin.jpa") version "2.4.21"
     id("org.springframework.boot") version "4.1.2"
@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "com.aquinofroilan"
-version = "1.9.0"
+version = "1.10.0"
 description = "Tessera an ERP System"
 
 java {
@@ -40,10 +40,10 @@ repositories {
 dependencies {
     implementation("org.apache.poi:poi-ooxml:5.2.3")
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
-    implementation("com.github.librepdf:openpdf:1.3.30")
+    implementation("com.github.librepdf:openpdf:3.0.5")
     implementation("com.posthog.java:posthog:1.2.0")
     implementation("org.springframework.boot:spring-boot-starter-amqp")
-    implementation("org.jobrunr:jobrunr-spring-boot-4-starter:9.0.3")
+    implementation("org.jobrunr:jobrunr-spring-boot-4-starter:9.0.4")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -54,7 +54,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-graphql")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-mail")
-    implementation("org.springframework.boot:spring-boot-health:4.0.1")
+    implementation("org.springframework.boot:spring-boot-health:4.1.2")
     implementation("org.aspectj:aspectjweaver")
     implementation("io.github.cdimascio:dotenv-kotlin:6.5.1")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
@@ -68,7 +68,7 @@ dependencies {
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.testcontainers:postgresql:1.20.1")
-    testImplementation("org.testcontainers:rabbitmq:1.20.1")
+    testImplementation("org.testcontainers:rabbitmq:1.21.4")
     testImplementation("org.springframework.boot:spring-boot-starter-graphql-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
