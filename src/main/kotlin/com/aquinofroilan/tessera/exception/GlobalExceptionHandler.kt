@@ -3,6 +3,7 @@ package com.aquinofroilan.tessera.exception
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.core.MethodParameter
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.HttpStatusCode
@@ -22,6 +23,7 @@ import org.springframework.web.context.request.WebRequest
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
+import java.sql.SQLException
 import java.util.UUID
 
 @RestControllerAdvice
@@ -76,6 +78,18 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler(), ResponseBodyAdv
         request: HttpServletRequest,
     ): ResponseEntity<Any> =
         response(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_FAILED", e.message ?: "Request cannot be processed", request)
+
+    @ExceptionHandler(DataIntegrityViolationException::class)
+    fun handleDataIntegrityViolation(
+        e: DataIntegrityViolationException,
+        request: HttpServletRequest,
+    ): ResponseEntity<Any> =
+        response(
+            HttpStatus.CONFLICT,
+            "DATA_INTEGRITY_VIOLATION",
+            dataIntegrityDetail(e),
+            request,
+        )
 
     @ExceptionHandler(FeatureNotEnabledException::class)
     fun handleFeatureNotEnabled(
@@ -215,4 +229,17 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler(), ResponseBodyAdv
 
     private fun requestPath(request: WebRequest): String? =
         (request as? ServletWebRequest)?.request?.requestURI
+
+    private fun dataIntegrityDetail(exception: DataIntegrityViolationException): String {
+        val causes = generateSequence<Throwable>(exception) { it.cause }.toList()
+        val sqlState = causes.filterIsInstance<SQLException>().firstNotNullOfOrNull { it.sqlState }
+
+        return when (sqlState) {
+            "23505" -> "A record with the same unique value already exists."
+            "23503" -> "A referenced record does not exist or is still in use."
+            "23502" -> "A required value is missing."
+            "23514" -> "A submitted value violates a data integrity rule."
+            else -> "The request violates a data integrity constraint."
+        }
+    }
 }

@@ -497,6 +497,10 @@ class StockMovementService(
             throw BusinessRuleException("Expected $requiredCount serial numbers but got ${serialNumbers.size}")
         }
 
+        if (serialNumbers.toSet().size != serialNumbers.size) {
+            throw BusinessRuleException("Serial numbers must be unique for serialized product '${product.sku}'")
+        }
+
         val existingSerials =
             productSerialRepository
                 .findByOrganizationIdAndProductIdAndSerialNumberIn(
