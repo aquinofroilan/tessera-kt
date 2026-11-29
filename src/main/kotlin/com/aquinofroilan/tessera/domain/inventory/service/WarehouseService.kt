@@ -3,9 +3,9 @@ package com.aquinofroilan.tessera.domain.inventory.service
 import com.aquinofroilan.tessera.domain.inventory.dto.CreateWarehouseRequest
 import com.aquinofroilan.tessera.domain.inventory.dto.UpdateWarehouseRequest
 import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
-import com.aquinofroilan.tessera.domain.inventory.repository.WarehouseRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.StockMovementRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.WarehouseRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.springframework.dao.DuplicateKeyException
