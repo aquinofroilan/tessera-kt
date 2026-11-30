@@ -65,6 +65,12 @@ class GlobalExceptionHandler :
         request: HttpServletRequest,
     ): ResponseEntity<Any> = response(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", e.message ?: "Authentication failed", request)
 
+    @ExceptionHandler(AccessDeniedException::class)
+    fun handleAccessDenied(
+        e: AccessDeniedException,
+        request: HttpServletRequest,
+    ): ResponseEntity<Any> = response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", e.message ?: "Insufficient permissions", request)
+
     @ExceptionHandler(IllegalArgumentException::class)
     fun handleBadRequest(
         e: IllegalArgumentException,
@@ -95,12 +101,6 @@ class GlobalExceptionHandler :
         e: FeatureNotEnabledException,
         request: HttpServletRequest,
     ): ResponseEntity<Any> = response(HttpStatus.FORBIDDEN, "FEATURE_NOT_ENABLED", e.message ?: "Feature is not enabled", request)
-
-    @ExceptionHandler(AccessDeniedException::class)
-    fun handleAccessDenied(
-        e: AccessDeniedException,
-        request: HttpServletRequest,
-    ): ResponseEntity<Any> = response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", e.message ?: "Access is denied", request)
 
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(
