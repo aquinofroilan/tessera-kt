@@ -14,6 +14,7 @@ import org.springframework.http.converter.HttpMessageConverter
 import org.springframework.http.server.ServerHttpRequest
 import org.springframework.http.server.ServerHttpResponse
 import org.springframework.http.server.ServletServerHttpResponse
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.validation.FieldError
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -64,6 +65,13 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler(), ResponseBodyAdv
         request: HttpServletRequest,
     ): ResponseEntity<Any> =
         response(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", e.message ?: "Authentication failed", request)
+
+    @ExceptionHandler(AccessDeniedException::class)
+    fun handleAccessDenied(
+        e: AccessDeniedException,
+        request: HttpServletRequest,
+    ): ResponseEntity<Any> =
+        response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", e.message ?: "Insufficient permissions", request)
 
     @ExceptionHandler(IllegalArgumentException::class)
     fun handleBadRequest(

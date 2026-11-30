@@ -229,7 +229,7 @@ class ProductControllerTest {
                         }""",
                     ),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Product with SKU 'WIDGET-001' already exists in this organization"))
+            .andExpect(jsonPath("$.detail").value("Product with SKU 'WIDGET-001' already exists in this organization"))
     }
 
     @Test
@@ -322,7 +322,7 @@ class ProductControllerTest {
         mockMvc
             .perform(get("/api/v1/inventory/products/00000000-0000-0000-0000-000000000000"))
             .andExpect(status().isNotFound)
-            .andExpect(jsonPath("$.error").value("Product not found"))
+            .andExpect(jsonPath("$.detail").value("Product not found"))
     }
 
     @Test

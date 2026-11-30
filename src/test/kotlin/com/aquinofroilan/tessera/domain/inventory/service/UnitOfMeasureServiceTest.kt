@@ -4,6 +4,7 @@ import com.aquinofroilan.tessera.domain.inventory.dto.CreateUomRequest
 import com.aquinofroilan.tessera.domain.inventory.model.UnitOfMeasure
 import com.aquinofroilan.tessera.domain.inventory.repository.UnitOfMeasureRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
+import com.aquinofroilan.tessera.exception.UnprocessableRequestException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
@@ -76,7 +77,7 @@ class UnitOfMeasureServiceTest {
                 ),
                 orgId,
             )
-        }.isInstanceOf(BusinessRuleException::class.java)
+        }.isInstanceOf(UnprocessableRequestException::class.java)
     }
 
     @Test
