@@ -1,8 +1,12 @@
 package com.aquinofroilan.tessera.domain.inventory.service
 
 import com.aquinofroilan.tessera.domain.inventory.dto.CreateStockMovementRequest
+import com.aquinofroilan.tessera.domain.inventory.model.LocationType
+import com.aquinofroilan.tessera.domain.inventory.model.ProductSerial
+import com.aquinofroilan.tessera.domain.inventory.model.SerialStatus
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovement
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovementType
+import com.aquinofroilan.tessera.domain.inventory.model.WarehouseLocation
 import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
 import com.aquinofroilan.tessera.domain.inventory.repository.StockMovementRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
@@ -529,6 +533,96 @@ class StockMovementServiceTest {
         val captor = argumentCaptor<StockMovement>()
         verify(stockMovementRepository, org.mockito.kotlin.atLeastOnce()).save(captor.capture())
         assertThat(captor.allValues).anyMatch { it.id == java.util.UUID.fromString("9e0b57e6-ae56-3955-bb0a-78763cf4171e") && it.reversed }
+    }
+
+    @Test
+    fun `reverseMovement reverses a serialized transfer back to its source warehouse`() {
+        mockWarehouse()
+        mockWarehouse(otherWarehouseId, code = "DEST")
+        answerSave()
+        val sourceLocationId = java.util.UUID.fromString("27131525-dc0d-458a-81eb-4eef22f36e01")
+        val destinationLocationId = java.util.UUID.fromString("27131525-dc0d-458a-81eb-4eef22f36e02")
+        whenever(warehouseLocationRepository.findById(sourceLocationId)).thenReturn(
+            Optional.of(
+                WarehouseLocation(
+                    id = sourceLocationId,
+                    organizationId = orgId,
+                    warehouseId = warehouseId,
+                    code = "SRC",
+                    type = LocationType.BIN,
+                ),
+            ),
+        )
+        whenever(warehouseLocationRepository.findById(destinationLocationId)).thenReturn(
+            Optional.of(
+                WarehouseLocation(
+                    id = destinationLocationId,
+                    organizationId = orgId,
+                    warehouseId = otherWarehouseId,
+                    code = "DST",
+                    type = LocationType.BIN,
+                ),
+            ),
+        )
+        val product =
+            com.aquinofroilan.tessera.domain.inventory.model.Product(
+                id = productId,
+                sku = "SERIAL",
+                name = "Serialized",
+                listPrice = BigDecimal.ONE,
+                priceCurrency = "USD",
+                organizationId = orgId,
+                isSerialized = true,
+            )
+        whenever(productRepository.findById(productId)).thenReturn(Optional.of(product))
+        val serial =
+            ProductSerial(
+                organizationId = orgId,
+                productId = productId,
+                serialNumber = "SN-1",
+                status = SerialStatus.IN_STOCK,
+                currentWarehouseId = otherWarehouseId,
+                currentLocationId = destinationLocationId,
+                lotNumber = "LOT-1",
+            )
+        whenever(
+            productSerialRepository.findByOrganizationIdAndProductIdAndSerialNumberIn(
+                orgId,
+                productId,
+                listOf("SN-1"),
+            ),
+        ).thenReturn(listOf(serial))
+        val movementId = java.util.UUID.fromString("9e0b57e6-ae56-3955-bb0a-78763cf4171e")
+        val original =
+            StockMovement(
+                id = movementId,
+                organizationId = orgId,
+                type = StockMovementType.TRANSFER,
+                productId = productId,
+                warehouseId = warehouseId,
+                transferToWarehouseId = otherWarehouseId,
+                sourceLocationId = sourceLocationId,
+                destinationLocationId = destinationLocationId,
+                lotNumber = "LOT-1",
+                serialNumbers = listOf("SN-1"),
+                quantity = BigDecimal.ONE,
+                occurredAt = LocalDateTime.now(),
+                createdBy = userId,
+            )
+        whenever(stockMovementRepository.findById(movementId)).thenReturn(Optional.of(original))
+
+        val reversal = stockMovementService.reverseMovement(movementId, orgId, userId)
+
+        assertThat(reversal.type).isEqualTo(StockMovementType.TRANSFER)
+        assertThat(reversal.warehouseId).isEqualTo(otherWarehouseId)
+        assertThat(reversal.transferToWarehouseId).isEqualTo(warehouseId)
+        assertThat(reversal.sourceLocationId).isEqualTo(destinationLocationId)
+        assertThat(reversal.destinationLocationId).isEqualTo(sourceLocationId)
+        assertThat(reversal.lotNumber).isEqualTo("LOT-1")
+        assertThat(reversal.serialNumbers).containsExactly("SN-1")
+        assertThat(serial.currentWarehouseId).isEqualTo(warehouseId)
+        assertThat(serial.currentLocationId).isEqualTo(sourceLocationId)
+        assertThat(original.reversed).isTrue()
     }
 
     @Test

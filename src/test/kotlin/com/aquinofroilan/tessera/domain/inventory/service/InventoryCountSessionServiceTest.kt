@@ -7,11 +7,14 @@ import com.aquinofroilan.tessera.domain.inventory.model.InventoryCountLine
 import com.aquinofroilan.tessera.domain.inventory.model.InventoryCountSession
 import com.aquinofroilan.tessera.domain.inventory.model.InventoryCountStatus
 import com.aquinofroilan.tessera.domain.inventory.model.Product
+import com.aquinofroilan.tessera.domain.inventory.model.ProductSerial
+import com.aquinofroilan.tessera.domain.inventory.model.SerialStatus
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovement
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovementType
 import com.aquinofroilan.tessera.domain.inventory.model.StockOnHand
 import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
 import com.aquinofroilan.tessera.domain.inventory.repository.InventoryCountSessionRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.ProductSerialRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import org.assertj.core.api.Assertions.assertThat
@@ -20,6 +23,9 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.math.BigDecimal
 import java.time.LocalDateTime
@@ -28,6 +34,7 @@ import java.util.Optional
 class InventoryCountSessionServiceTest {
     private lateinit var repository: InventoryCountSessionRepository
     private lateinit var sohRepository: StockOnHandRepository
+    private lateinit var serialRepository: ProductSerialRepository
     private lateinit var warehouseService: WarehouseService
     private lateinit var productService: ProductService
     private lateinit var movementService: StockMovementService
@@ -43,6 +50,7 @@ class InventoryCountSessionServiceTest {
     fun setup() {
         repository = mock(InventoryCountSessionRepository::class.java)
         sohRepository = mock(StockOnHandRepository::class.java)
+        serialRepository = mock(ProductSerialRepository::class.java)
         warehouseService = mock(WarehouseService::class.java)
         productService = mock(ProductService::class.java)
         movementService = mock(StockMovementService::class.java)
@@ -65,7 +73,15 @@ class InventoryCountSessionServiceTest {
                 ),
             ),
         )
-        service = InventoryCountSessionService(repository, sohRepository, warehouseService, productService, movementService)
+        service =
+            InventoryCountSessionService(
+                repository,
+                sohRepository,
+                serialRepository,
+                warehouseService,
+                productService,
+                movementService,
+            )
     }
 
     @Test
@@ -80,6 +96,60 @@ class InventoryCountSessionServiceTest {
         assertThat(s.lines).hasSize(2)
         assertThat(s.lines.map { it.productSku }).containsExactlyInAnyOrder("A", "B")
         assertThat(s.lines[0].expectedQuantity).isEqualByComparingTo(BigDecimal("100"))
+    }
+
+    @Test
+    fun `create snapshots location lot and serial identity for tracked stock`() {
+        val locationId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000022")
+        val serializedProduct = product(productAId, "A").apply { isSerialized = true }
+        whenever(productService.getProduct(productAId, orgId)).thenReturn(serializedProduct)
+        whenever(sohRepository.findByOrganizationId(orgId)).thenReturn(
+            listOf(
+                StockOnHand(
+                    organizationId = orgId,
+                    productId = productAId,
+                    warehouseId = whId,
+                    locationId = locationId,
+                    lotNumber = "LOT-1",
+                    quantity = BigDecimal("2"),
+                ),
+            ),
+        )
+        whenever(
+            serialRepository.findByOrganizationIdAndProductIdAndCurrentWarehouseId(
+                orgId,
+                productAId,
+                whId,
+            ),
+        ).thenReturn(
+            listOf(
+                ProductSerial(
+                    organizationId = orgId,
+                    productId = productAId,
+                    serialNumber = "SN-1",
+                    status = SerialStatus.IN_STOCK,
+                    currentWarehouseId = whId,
+                    currentLocationId = locationId,
+                    lotNumber = "LOT-1",
+                ),
+                ProductSerial(
+                    organizationId = orgId,
+                    productId = productAId,
+                    serialNumber = "SN-2",
+                    status = SerialStatus.IN_STOCK,
+                    currentWarehouseId = whId,
+                    currentLocationId = locationId,
+                    lotNumber = "LOT-1",
+                ),
+            ),
+        )
+
+        val created = service.createSession(CreateCountSessionRequest("SERIAL", whId), orgId, userId)
+
+        assertThat(created.lines).hasSize(1)
+        assertThat(created.lines.single().locationId).isEqualTo(locationId)
+        assertThat(created.lines.single().lotNumber).isEqualTo("LOT-1")
+        assertThat(created.lines.single().expectedSerialNumbers).containsExactly("SN-1", "SN-2")
     }
 
     @Test
@@ -171,6 +241,51 @@ class InventoryCountSessionServiceTest {
                 occurredAt = LocalDateTime.now(),
                 createdBy = userId,
             )
+        }
+
+        @Test
+        fun `postSession reconciles serialized count identity with location scoped movements`() {
+            val locationId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000022")
+            val countLine =
+                line(java.util.UUID.fromString("00000000-0000-0000-0000-000000000019"), productAId, BigDecimal("2"))
+                    .copy(
+                        locationId = locationId,
+                        lotNumber = "LOT-1",
+                        expectedSerialNumbers = listOf("SN-1", "SN-2"),
+                        countedQuantity = BigDecimal("2"),
+                        countedSerialNumbers = listOf("SN-2", "SN-3"),
+                    )
+            whenever(productService.getProduct(productAId, orgId)).thenReturn(product(productAId, "A").apply { isSerialized = true })
+            whenever(
+                repository.findById(java.util.UUID.fromString("00000000-0000-0000-0000-000000000008")),
+            ).thenReturn(Optional.of(session(InventoryCountStatus.COUNTING).copy(lines = listOf(countLine))))
+            var movementNumber = 0
+            whenever(movementService.createMovement(any<CreateStockMovementRequest>(), any(), any())).thenAnswer {
+                movementNumber += 1
+                StockMovement(
+                    id = java.util.UUID.fromString("00000000-0000-0000-0000-00000000002${movementNumber}"),
+                    organizationId = orgId,
+                    type = StockMovementType.ADJUSTMENT,
+                    productId = productAId,
+                    warehouseId = whId,
+                    quantity = BigDecimal.ONE,
+                    occurredAt = LocalDateTime.now(),
+                    createdBy = userId,
+                )
+            }
+
+            val posted = service.postSession(java.util.UUID.fromString("00000000-0000-0000-0000-000000000008"), orgId, userId)
+            val requestCaptor = argumentCaptor<CreateStockMovementRequest>()
+            verify(movementService, org.mockito.kotlin.times(2)).createMovement(requestCaptor.capture(), eq(orgId), eq(userId))
+
+            assertThat(posted.lines.single().varianceQuantity).isEqualByComparingTo("0")
+            assertThat(posted.lines.single().adjustmentMovementIds).hasSize(2)
+            assertThat(requestCaptor.allValues.map { it.quantity }).containsExactly(BigDecimal("-1"), BigDecimal.ONE)
+            assertThat(requestCaptor.allValues.map { it.serialNumbers }).containsExactly(listOf("SN-1"), listOf("SN-3"))
+            assertThat(requestCaptor.allValues).allSatisfy {
+                assertThat(it.sourceLocationId).isEqualTo(locationId)
+                assertThat(it.lotNumber).isEqualTo("LOT-1")
+            }
         }
 
         val posted = service.postSession(java.util.UUID.fromString("00000000-0000-0000-0000-000000000008"), orgId, userId)

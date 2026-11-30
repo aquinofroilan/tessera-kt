@@ -2,13 +2,17 @@ package com.aquinofroilan.tessera.domain.inventory.service
 
 import com.aquinofroilan.tessera.domain.inventory.dto.PlaceHoldRequest
 import com.aquinofroilan.tessera.domain.inventory.model.HoldStatus
+import com.aquinofroilan.tessera.domain.inventory.model.InventoryHold
+import com.aquinofroilan.tessera.domain.inventory.model.LocationType
 import com.aquinofroilan.tessera.domain.inventory.model.Product
 import com.aquinofroilan.tessera.domain.inventory.model.ProductSerial
 import com.aquinofroilan.tessera.domain.inventory.model.SerialStatus
+import com.aquinofroilan.tessera.domain.inventory.model.WarehouseLocation
 import com.aquinofroilan.tessera.domain.inventory.repository.InventoryHoldRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.ProductRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.ProductSerialRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.WarehouseLocationRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -35,6 +39,10 @@ class InventoryHoldServiceTest {
 
     @Mock
     private lateinit var stockOnHandQueries: StockOnHandRepository
+    @Mock
+    private lateinit var warehouseLocationRepository: WarehouseLocationRepository
+
+    private lateinit var warehouseService: WarehouseService
 
     private lateinit var service: InventoryHoldService
 
@@ -45,7 +53,24 @@ class InventoryHoldServiceTest {
 
     @BeforeEach
     fun setup() {
-        service = InventoryHoldService(inventoryHoldRepository, productRepository, productSerialRepository, stockOnHandQueries)
+        warehouseService = org.mockito.kotlin.mock()
+        org.mockito.Mockito.lenient().`when`(warehouseService.getWarehouse(warehouseId, orgId)).thenReturn(
+            com.aquinofroilan.tessera.domain.inventory.model.Warehouse(
+                id = warehouseId,
+                code = "WH",
+                name = "Warehouse",
+                organizationId = orgId,
+            ),
+        )
+        service =
+            InventoryHoldService(
+                inventoryHoldRepository,
+                productRepository,
+                productSerialRepository,
+                stockOnHandQueries,
+                warehouseService,
+                warehouseLocationRepository,
+            )
     }
 
     @Test
@@ -108,5 +133,72 @@ class InventoryHoldServiceTest {
         assertEquals(BigDecimal(2), hold.quantity)
         assertEquals(SerialStatus.QUARANTINED, s1.status)
         assertEquals(SerialStatus.QUARANTINED, s2.status)
+    }
+
+    @Test
+    fun `should place hold against only the requested location`() {
+        val locationId = UUID.randomUUID()
+        val product = Product(
+            id = productId,
+            organizationId = orgId,
+            sku = "P1",
+            name = "Prod",
+            listPrice = BigDecimal.TEN,
+            priceCurrency = "USD",
+        )
+        `when`(productRepository.findById(productId)).thenReturn(Optional.of(product))
+        `when`(warehouseLocationRepository.findById(locationId)).thenReturn(
+            Optional.of(
+                WarehouseLocation(
+                    id = locationId,
+                    organizationId = orgId,
+                    warehouseId = warehouseId,
+                    code = "BIN-1",
+                    type = LocationType.BIN,
+                ),
+            ),
+        )
+        org.mockito.kotlin.whenever(
+            stockOnHandQueries.applyHold(orgId, productId, warehouseId, "", BigDecimal.TEN, locationId),
+        ).thenReturn(true)
+        `when`(inventoryHoldRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val hold =
+            service.placeOnHold(
+                PlaceHoldRequest(productId, warehouseId, locationId = locationId, quantity = BigDecimal.TEN),
+                orgId,
+                userId,
+            )
+
+        assertEquals(locationId, hold.locationId)
+        verify(stockOnHandQueries).applyHold(orgId, productId, warehouseId, "", BigDecimal.TEN, locationId)
+    }
+
+    @Test
+    fun `should release held quantity from the hold's exact location`() {
+        val locationId = UUID.randomUUID()
+        val holdId = UUID.randomUUID()
+        val hold =
+            InventoryHold(
+                id = holdId,
+                organizationId = orgId,
+                productId = productId,
+                warehouseId = warehouseId,
+                locationId = locationId,
+                lotNumber = "LOT-1",
+                quantity = BigDecimal.TEN,
+                createdBy = userId,
+            )
+        `when`(inventoryHoldRepository.findById(holdId)).thenReturn(Optional.of(hold))
+        org.mockito.kotlin.whenever(
+            stockOnHandQueries.applyHold(orgId, productId, warehouseId, "LOT-1", BigDecimal.TEN.negate(), locationId),
+        ).thenReturn(true)
+        `when`(inventoryHoldRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val released = service.releaseHold(holdId, orgId, userId)
+
+        assertEquals(HoldStatus.RELEASED, released.status)
+        verify(stockOnHandQueries)
+            .applyHold(orgId, productId, warehouseId, "LOT-1", BigDecimal.TEN.negate(), locationId)
     }
 }

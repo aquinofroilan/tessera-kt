@@ -4,6 +4,8 @@ import com.aquinofroilan.tessera.domain.inventory.dto.CreateWarehouseRequest
 import com.aquinofroilan.tessera.domain.inventory.dto.UpdateWarehouseRequest
 import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
 import com.aquinofroilan.tessera.domain.inventory.repository.WarehouseRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.StockMovementRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.assertj.core.api.Assertions.assertThat
@@ -19,6 +21,8 @@ import java.util.Optional
 class WarehouseServiceTest {
     private lateinit var warehouseService: WarehouseService
     private lateinit var warehouseRepository: WarehouseRepository
+    private lateinit var stockOnHandRepository: StockOnHandRepository
+    private lateinit var stockMovementRepository: StockMovementRepository
 
     private val orgId = java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d")
     private val otherOrgId = java.util.UUID.fromString("8576b8f7-dd04-3e57-b849-081b3776f223")
@@ -26,7 +30,9 @@ class WarehouseServiceTest {
     @BeforeEach
     fun setup() {
         warehouseRepository = mock(WarehouseRepository::class.java)
-        warehouseService = WarehouseService(warehouseRepository)
+        stockOnHandRepository = mock(StockOnHandRepository::class.java)
+        stockMovementRepository = mock(StockMovementRepository::class.java)
+        warehouseService = WarehouseService(warehouseRepository, stockOnHandRepository, stockMovementRepository)
     }
 
     private fun createMockWarehouse(
@@ -232,6 +238,17 @@ class WarehouseServiceTest {
 
         assertThrows<BusinessRuleException> {
             warehouseService.deleteWarehouse(java.util.UUID.fromString("8b11c117-b443-30a0-8fa7-63d123d9d6fd"), orgId)
+        }
+
+        @Test
+        fun `deleteWarehouse rejects warehouses with stock or movement history`() {
+            val existing = createMockWarehouse()
+            `when`(warehouseRepository.findById(existing.id)).thenReturn(Optional.of(existing))
+            `when`(stockMovementRepository.existsForWarehouse(orgId, existing.id)).thenReturn(true)
+
+            assertThrows<BusinessRuleException> {
+                warehouseService.deleteWarehouse(existing.id, orgId)
+            }
         }
     }
 

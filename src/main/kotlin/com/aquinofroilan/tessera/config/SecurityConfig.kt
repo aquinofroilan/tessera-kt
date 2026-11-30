@@ -84,7 +84,6 @@ class SecurityConfig(
                 it.requestMatchers(HttpMethod.POST, "/api/v1/integrations/payments/webhooks/**").permitAll()
                 it.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/docs").permitAll()
                 it.requestMatchers("/health/**").permitAll()
-                it.requestMatchers("/graphql").permitAll()
                 if (environment.acceptsProfiles(Profiles.of("dev", "test"))) {
                     it.requestMatchers("/graphiql", "/graphiql/**").permitAll()
                 } else {

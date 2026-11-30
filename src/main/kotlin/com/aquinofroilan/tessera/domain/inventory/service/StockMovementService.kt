@@ -237,42 +237,58 @@ class StockMovementService(
         if (original.reversalOfMovementId != null) {
             throw BusinessRuleException("A reversal movement cannot itself be reversed")
         }
-        if (original.type == StockMovementType.TRANSFER) {
-            throw BusinessRuleException("Transfer movements cannot be reversed")
-        }
-
-        // Inverse on-hand effect: undo what the original did to the source warehouse.
-        val inverseQuantity =
-            when (original.type) {
-                StockMovementType.RECEIPT,
-                StockMovementType.OPENING_BALANCE,
-                StockMovementType.WIP_RECEIPT,
-                -> original.quantity.negate()
-                StockMovementType.ISSUE,
-                StockMovementType.WIP_ISSUE,
-                -> original.quantity
-                StockMovementType.ADJUSTMENT -> original.quantity.negate()
-                StockMovementType.TRANSFER -> throw BusinessRuleException("unreachable")
-            }
-        // Re-adding stock needs a cost; reuse the original's when known, otherwise
-        // let costing fall back to the current average.
-        val unitCost = if (inverseQuantity.signum() > 0) original.unitCost else null
-
         val compensating =
-            createMovement(
-                CreateStockMovementRequest(
-                    type = StockMovementType.ADJUSTMENT,
-                    productId = original.productId,
-                    warehouseId = original.warehouseId,
-                    lotNumber = original.lotNumber,
-                    quantity = inverseQuantity,
-                    unitCost = unitCost,
-                    reference = "REVERSAL-${original.reference ?: original.id}",
-                    notes = "Reversal of movement ${original.id}",
-                ),
-                organizationId,
-                userId,
-            )
+            if (original.type == StockMovementType.TRANSFER) {
+                val destinationWarehouseId = original.transferToWarehouseId
+                    ?: throw BusinessRuleException("Transfer movement has no destination warehouse")
+                createMovement(
+                    CreateStockMovementRequest(
+                        type = StockMovementType.TRANSFER,
+                        productId = original.productId,
+                        warehouseId = destinationWarehouseId,
+                        transferToWarehouseId = original.warehouseId,
+                        sourceLocationId = original.destinationLocationId,
+                        destinationLocationId = original.sourceLocationId,
+                        lotNumber = original.lotNumber,
+                        serialNumbers = original.serialNumbers,
+                        quantity = original.quantity,
+                        reference = "REVERSAL-${original.reference ?: original.id}",
+                        notes = "Reversal of movement ${original.id}",
+                    ),
+                    organizationId,
+                    userId,
+                )
+            } else {
+                // Re-adding stock needs a cost; costing falls back to the current average if unknown.
+                val inverseQuantity =
+                    when (original.type) {
+                        StockMovementType.RECEIPT,
+                        StockMovementType.OPENING_BALANCE,
+                        StockMovementType.WIP_RECEIPT,
+                        -> original.quantity.negate()
+                        StockMovementType.ISSUE,
+                        StockMovementType.WIP_ISSUE,
+                        -> original.quantity
+                        StockMovementType.ADJUSTMENT -> original.quantity.negate()
+                        StockMovementType.TRANSFER -> throw BusinessRuleException("unreachable")
+                    }
+                createMovement(
+                    CreateStockMovementRequest(
+                        type = StockMovementType.ADJUSTMENT,
+                        productId = original.productId,
+                        warehouseId = original.warehouseId,
+                        sourceLocationId = original.sourceLocationId,
+                        lotNumber = original.lotNumber,
+                        serialNumbers = original.serialNumbers,
+                        quantity = inverseQuantity,
+                        unitCost = if (inverseQuantity.signum() > 0) original.unitCost else null,
+                        reference = "REVERSAL-${original.reference ?: original.id}",
+                        notes = "Reversal of movement ${original.id}",
+                    ),
+                    organizationId,
+                    userId,
+                )
+            }
         compensating.reversalOfMovementId = original.id
         val saved = stockMovementRepository.save(compensating)
         original.reversed = true
@@ -617,6 +633,7 @@ class StockMovementService(
                     if (existing.currentWarehouseId != sourceWarehouseId) {
                         throw BusinessRuleException("Serial number '$sn' is not in warehouse $sourceWarehouseId")
                     }
+                    validateSerialLocationAndLot(existing, sourceLocationId, lotNumber, sn)
                     existing.status = SerialStatus.ISSUED
                     existing.currentWarehouseId = null
                     existing.currentLocationId = null
@@ -634,6 +651,7 @@ class StockMovementService(
                     if (existing.currentWarehouseId != sourceWarehouseId) {
                         throw BusinessRuleException("Serial number '$sn' is not in warehouse $sourceWarehouseId")
                     }
+                    validateSerialLocationAndLot(existing, sourceLocationId, lotNumber, sn)
                     existing.currentWarehouseId = destWarehouseId
                     existing.currentLocationId = destLocationId
                     productSerialRepository.save(existing)
@@ -670,12 +688,14 @@ class StockMovementService(
                         if (existing.currentWarehouseId != sourceWarehouseId) {
                             throw BusinessRuleException("Serial number '$sn' is not in warehouse $sourceWarehouseId")
                         }
+                        validateSerialLocationAndLot(existing, sourceLocationId, lotNumber, sn)
                         existing.status = SerialStatus.ADJUSTED_OUT
                         existing.currentWarehouseId = null
                         existing.currentLocationId = null
                         productSerialRepository.save(existing)
                     }
                 }
+
             }
             StockMovementType.WIP_RECEIPT -> {
                 // Similar to RECEIPT
@@ -698,6 +718,20 @@ class StockMovementService(
                     productSerialRepository.save(record)
                 }
             }
+        }
+    }
+
+    private fun validateSerialLocationAndLot(
+        serial: ProductSerial,
+        locationId: java.util.UUID?,
+        lotNumber: String?,
+        serialNumber: String,
+    ) {
+        if (serial.currentLocationId != locationId) {
+            throw BusinessRuleException("Serial number '$serialNumber' is not in the requested location")
+        }
+        if (serial.lotNumber != lotNumber) {
+            throw BusinessRuleException("Serial number '$serialNumber' is not in lot '$lotNumber'")
         }
     }
 

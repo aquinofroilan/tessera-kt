@@ -3,9 +3,13 @@ package com.aquinofroilan.tessera.domain.inventory.service
 import com.aquinofroilan.tessera.domain.inventory.dto.CreateReorderRuleRequest
 import com.aquinofroilan.tessera.domain.inventory.dto.UpdateReorderRuleRequest
 import com.aquinofroilan.tessera.domain.inventory.model.InventoryReorderRule
+import com.aquinofroilan.tessera.domain.inventory.model.Product
+import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
 import com.aquinofroilan.tessera.domain.inventory.repository.InventoryReorderRuleRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.OnHandKey
+import com.aquinofroilan.tessera.domain.inventory.repository.ProductRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.StockMovementRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.WarehouseRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.assertj.core.api.Assertions.assertThat
@@ -24,15 +28,42 @@ class InventoryReorderRuleServiceTest {
     private lateinit var service: InventoryReorderRuleService
     private lateinit var reorderRuleRepository: InventoryReorderRuleRepository
     private lateinit var stockMovementRepository: StockMovementRepository
+    private lateinit var productRepository: ProductRepository
+    private lateinit var warehouseRepository: WarehouseRepository
 
     private val orgId = java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d")
     private val otherOrgId = java.util.UUID.fromString("8576b8f7-dd04-3e57-b849-081b3776f223")
+    private val productId = java.util.UUID.fromString("c2cf5eda-4c7a-30a7-9e0b-be843869ca89")
+    private val warehouseId = java.util.UUID.fromString("c91d2c12-b2b4-3634-a3bb-d0ff561af4ff")
 
     @BeforeEach
     fun setup() {
         reorderRuleRepository = mock(InventoryReorderRuleRepository::class.java)
         stockMovementRepository = mock(StockMovementRepository::class.java)
-        service = InventoryReorderRuleService(reorderRuleRepository, stockMovementRepository)
+        productRepository = mock(ProductRepository::class.java)
+        warehouseRepository = mock(WarehouseRepository::class.java)
+        service =
+            InventoryReorderRuleService(
+                reorderRuleRepository,
+                stockMovementRepository,
+                productRepository,
+                warehouseRepository,
+            )
+        `when`(productRepository.findById(productId)).thenReturn(
+            Optional.of(
+                Product(
+                    id = productId,
+                    organizationId = orgId,
+                    sku = "P1",
+                    name = "Product",
+                    listPrice = BigDecimal.ONE,
+                    priceCurrency = "USD",
+                ),
+            ),
+        )
+        `when`(warehouseRepository.findById(warehouseId)).thenReturn(
+            Optional.of(Warehouse(id = warehouseId, organizationId = orgId, code = "WH", name = "Warehouse")),
+        )
     }
 
     private fun rule(
@@ -95,6 +126,47 @@ class InventoryReorderRuleServiceTest {
         val ex =
             assertThrows<BusinessRuleException> {
                 service.createRule(request, orgId)
+            }
+
+            @Test
+            fun `createRule rejects product or warehouse owned by another organization`() {
+                `when`(productRepository.findById(productId)).thenReturn(
+                    Optional.of(
+                        Product(
+                            id = productId,
+                            organizationId = otherOrgId,
+                            sku = "P1",
+                            name = "Product",
+                            listPrice = BigDecimal.ONE,
+                            priceCurrency = "USD",
+                        ),
+                    ),
+                )
+                val request =
+                    CreateReorderRuleRequest(
+                        productId = productId,
+                        warehouseId = warehouseId,
+                        reorderPoint = BigDecimal.TEN,
+                    )
+
+                assertThrows<ResourceNotFoundException> { service.createRule(request, orgId) }
+                org.mockito.Mockito.verify(reorderRuleRepository, org.mockito.Mockito.never()).save(any<InventoryReorderRule>())
+            }
+
+            @Test
+            fun `createRule rejects a warehouse owned by another organization`() {
+                `when`(warehouseRepository.findById(warehouseId)).thenReturn(
+                    Optional.of(Warehouse(id = warehouseId, organizationId = otherOrgId, code = "WH", name = "Warehouse")),
+                )
+                val request =
+                    CreateReorderRuleRequest(
+                        productId = productId,
+                        warehouseId = warehouseId,
+                        reorderPoint = BigDecimal.TEN,
+                    )
+
+                assertThrows<ResourceNotFoundException> { service.createRule(request, orgId) }
+                org.mockito.Mockito.verify(reorderRuleRepository, org.mockito.Mockito.never()).save(any<InventoryReorderRule>())
             }
         assertThat(ex.message).contains("already exists")
     }
