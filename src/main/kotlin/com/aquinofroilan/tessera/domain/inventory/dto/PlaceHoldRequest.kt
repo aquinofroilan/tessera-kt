@@ -6,6 +6,7 @@ import java.util.UUID
 data class PlaceHoldRequest(
     val productId: UUID,
     val warehouseId: UUID,
+    val locationId: UUID? = null,
     val lotNumber: String? = null,
     val serialNumbers: List<String>? = null,
     val quantity: BigDecimal? = null,

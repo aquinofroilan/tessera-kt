@@ -79,8 +79,8 @@ open class StockMovementQueriesImpl(
                 CASE
                     WHEN type = 'TRANSFER' AND warehouse_id = ?::uuid THEN -quantity
                     WHEN type = 'TRANSFER' AND transfer_to_warehouse_id = ?::uuid THEN quantity
-                    WHEN type IN ('RECEIPT', 'OPENING_BALANCE') AND warehouse_id = ?::uuid THEN quantity
-                    WHEN type = 'ISSUE' AND warehouse_id = ?::uuid THEN -quantity
+                    WHEN type IN ('RECEIPT', 'OPENING_BALANCE', 'WIP_RECEIPT') AND warehouse_id = ?::uuid THEN quantity
+                    WHEN type IN ('ISSUE', 'WIP_ISSUE') AND warehouse_id = ?::uuid THEN -quantity
                     WHEN type = 'ADJUSTMENT' AND warehouse_id = ?::uuid THEN quantity
                     ELSE 0
                 END
@@ -114,8 +114,8 @@ open class StockMovementQueriesImpl(
                     product_id,
                     warehouse_id,
                     CASE
-                        WHEN type IN ('RECEIPT', 'OPENING_BALANCE') THEN quantity
-                        WHEN type IN ('ISSUE', 'TRANSFER') THEN -quantity
+                        WHEN type IN ('RECEIPT', 'OPENING_BALANCE', 'WIP_RECEIPT') THEN quantity
+                        WHEN type IN ('ISSUE', 'WIP_ISSUE', 'TRANSFER') THEN -quantity
                         WHEN type = 'ADJUSTMENT' THEN quantity
                         ELSE 0
                     END AS qty

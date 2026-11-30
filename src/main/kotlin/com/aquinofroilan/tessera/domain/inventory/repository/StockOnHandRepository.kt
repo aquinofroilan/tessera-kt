@@ -10,6 +10,16 @@ interface StockOnHandRepository :
     StockOnHandQueries {
     fun findByOrganizationId(organizationId: java.util.UUID): List<StockOnHand>
 
+    fun existsByOrganizationIdAndProductId(
+        organizationId: java.util.UUID,
+        productId: java.util.UUID,
+    ): Boolean
+
+    fun existsByOrganizationIdAndWarehouseId(
+        organizationId: java.util.UUID,
+        warehouseId: java.util.UUID,
+    ): Boolean
+
     fun findByOrganizationIdAndWarehouseIdAndLocationId(
         organizationId: java.util.UUID,
         warehouseId: java.util.UUID,

@@ -7,7 +7,9 @@ import com.aquinofroilan.tessera.domain.inventory.dto.UpdateReorderRuleRequest
 import com.aquinofroilan.tessera.domain.inventory.model.InventoryReorderRule
 import com.aquinofroilan.tessera.domain.inventory.repository.InventoryReorderRuleRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.OnHandKey
+import com.aquinofroilan.tessera.domain.inventory.repository.ProductRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.StockMovementRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.WarehouseRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.springframework.dao.DuplicateKeyException
@@ -19,6 +21,8 @@ import java.math.BigDecimal
 class InventoryReorderRuleService(
     private val reorderRuleRepository: InventoryReorderRuleRepository,
     private val stockMovementRepository: StockMovementRepository,
+    private val productRepository: ProductRepository,
+    private val warehouseRepository: WarehouseRepository,
 ) {
     @Transactional
     fun createRule(
@@ -26,6 +30,7 @@ class InventoryReorderRuleService(
         organizationId: java.util.UUID,
     ): InventoryReorderRule {
         val reorderPoint = request.reorderPoint ?: throw BusinessRuleException("Reorder point is required")
+        validateOwners(request.productId, request.warehouseId, organizationId)
         val rule =
             InventoryReorderRule(
                 organizationId = organizationId,
@@ -42,6 +47,25 @@ class InventoryReorderRuleService(
                     "in warehouse '${request.warehouseId}'",
                 e,
             )
+        }
+    }
+
+    private fun validateOwners(
+        productId: java.util.UUID,
+        warehouseId: java.util.UUID,
+        organizationId: java.util.UUID,
+    ) {
+        val product = productRepository.findById(productId).orElseThrow {
+            ResourceNotFoundException("Product not found")
+        }
+        if (product.organizationId != organizationId) {
+            throw ResourceNotFoundException("Product not found")
+        }
+        val warehouse = warehouseRepository.findById(warehouseId).orElseThrow {
+            ResourceNotFoundException("Warehouse not found")
+        }
+        if (warehouse.organizationId != organizationId) {
+            throw ResourceNotFoundException("Warehouse not found")
         }
     }
 

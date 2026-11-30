@@ -7,6 +7,8 @@ import com.aquinofroilan.tessera.domain.inventory.dto.UpdateProductRequest
 import com.aquinofroilan.tessera.domain.inventory.model.Product
 import com.aquinofroilan.tessera.domain.inventory.repository.ProductCategoryRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.ProductRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.StockMovementRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
@@ -24,6 +26,8 @@ class ProductService(
     private val organizationRepository: OrganizationRepository,
     private val currencyService: CurrencyService,
     private val taxGroupService: TaxGroupService,
+    private val stockOnHandRepository: StockOnHandRepository,
+    private val stockMovementRepository: StockMovementRepository,
 ) {
     @Transactional
     fun createProduct(
@@ -171,8 +175,11 @@ class ProductService(
         if (!product.isActive) {
             throw BusinessRuleException("Product is already inactive")
         }
-        // TODO: when #41/#10/#9 land, block hard delete (or even soft delete) if product
-        // is referenced by stock movements, sales lines, or purchase lines.
+        if (stockOnHandRepository.existsByOrganizationIdAndProductId(organizationId, productId) ||
+            stockMovementRepository.existsByOrganizationIdAndProductId(organizationId, productId)
+        ) {
+            throw BusinessRuleException("Cannot deactivate a product with stock or movement history")
+        }
         product.isActive = false
         return productRepository.save(product)
     }

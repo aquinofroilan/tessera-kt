@@ -26,4 +26,18 @@ interface ProductSerialRepository : JpaRepository<ProductSerial, UUID> {
         status: SerialStatus,
         currentWarehouseId: UUID,
     ): List<ProductSerial>
+
+    fun findByOrganizationIdAndProductIdAndCurrentWarehouseId(
+        organizationId: UUID,
+        productId: UUID,
+        currentWarehouseId: UUID,
+    ): List<ProductSerial>
+
+    fun findByOrganizationIdAndProductIdAndStatusAndCurrentWarehouseIdAndCurrentLocationId(
+        organizationId: UUID,
+        productId: UUID,
+        status: SerialStatus,
+        currentWarehouseId: UUID,
+        currentLocationId: UUID?,
+    ): List<ProductSerial>
 }

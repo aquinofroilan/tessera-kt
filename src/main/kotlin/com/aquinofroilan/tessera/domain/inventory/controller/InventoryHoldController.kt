@@ -8,6 +8,7 @@ import com.aquinofroilan.tessera.security.CurrentOrganizationId
 import com.aquinofroilan.tessera.security.CurrentUserId
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -24,6 +25,7 @@ class InventoryHoldController(
     private val inventoryHoldRepository: InventoryHoldRepository,
 ) {
     @PostMapping
+    @PreAuthorize("hasAuthority('inventory:write')")
     fun placeHold(
         @RequestBody request: PlaceHoldRequest,
         @CurrentOrganizationId organizationId: UUID,
@@ -31,6 +33,7 @@ class InventoryHoldController(
     ): InventoryHold = inventoryHoldService.placeOnHold(request, organizationId, userId)
 
     @PostMapping("/{id}/release")
+    @PreAuthorize("hasAuthority('inventory:write')")
     fun releaseHold(
         @PathVariable id: UUID,
         @CurrentOrganizationId organizationId: UUID,
@@ -38,6 +41,7 @@ class InventoryHoldController(
     ): InventoryHold = inventoryHoldService.releaseHold(id, organizationId, userId)
 
     @GetMapping
+    @PreAuthorize("hasAuthority('inventory:read')")
     fun listHolds(
         @RequestParam(required = false) productId: UUID?,
         @CurrentOrganizationId organizationId: UUID,

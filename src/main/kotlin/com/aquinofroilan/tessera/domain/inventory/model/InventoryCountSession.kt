@@ -12,6 +12,8 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.OneToMany
 import jakarta.persistence.OrderBy
 import jakarta.persistence.Table
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import org.springframework.data.annotation.CreatedDate
 import org.springframework.data.annotation.LastModifiedDate
 import org.springframework.data.jpa.domain.support.AuditingEntityListener
@@ -37,19 +39,32 @@ data class InventoryCountLine(
     val lineNumber: Int,
     @Column(name = "product_id", columnDefinition = "uuid")
     val productId: UUID,
+    @Column(name = "location_id", columnDefinition = "uuid")
+    val locationId: UUID? = null,
+    @Column(name = "lot_number", length = 128)
+    val lotNumber: String? = null,
     @Column(name = "product_sku")
     val productSku: String,
     @Column(name = "product_name")
     val productName: String,
     @Column(name = "expected_quantity")
     val expectedQuantity: BigDecimal,
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "expected_serial_numbers", columnDefinition = "jsonb")
+    val expectedSerialNumbers: List<String> = emptyList(),
     @Column(name = "counted_quantity")
     val countedQuantity: BigDecimal? = null,
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "counted_serial_numbers", columnDefinition = "jsonb")
+    val countedSerialNumbers: List<String>? = null,
     @Column(name = "variance_quantity")
     val varianceQuantity: BigDecimal? = null,
     val notes: String? = null,
     @Column(name = "adjustment_movement_id", columnDefinition = "uuid")
     val adjustmentMovementId: UUID? = null,
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "adjustment_movement_ids", columnDefinition = "jsonb")
+    val adjustmentMovementIds: List<UUID> = emptyList(),
 )
 
 @Entity

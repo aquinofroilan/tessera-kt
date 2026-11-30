@@ -34,7 +34,9 @@ class InventoryHold(
     var productId: UUID,
     @Column(name = "warehouse_id", columnDefinition = "uuid")
     var warehouseId: UUID,
-    @Column(name = "lot_number")
+    @Column(name = "location_id", columnDefinition = "uuid")
+    var locationId: UUID? = null,
+    @Column(name = "lot_number", length = 128)
     var lotNumber: String? = null,
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "serial_numbers", columnDefinition = "jsonb")

@@ -9,6 +9,8 @@ import com.aquinofroilan.tessera.domain.inventory.dto.UpdateProductRequest
 import com.aquinofroilan.tessera.domain.inventory.model.Product
 import com.aquinofroilan.tessera.domain.inventory.repository.ProductCategoryRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.ProductRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.StockMovementRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
 import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
@@ -31,6 +33,8 @@ class ProductServiceTest {
     private lateinit var organizationRepository: OrganizationRepository
     private lateinit var currencyService: CurrencyService
     private lateinit var taxGroupService: TaxGroupService
+    private lateinit var stockOnHandRepository: StockOnHandRepository
+    private lateinit var stockMovementRepository: StockMovementRepository
 
     private val orgId = java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d")
     private val otherOrgId = java.util.UUID.fromString("8576b8f7-dd04-3e57-b849-081b3776f223")
@@ -42,8 +46,18 @@ class ProductServiceTest {
         organizationRepository = mock(OrganizationRepository::class.java)
         currencyService = mock(CurrencyService::class.java)
         taxGroupService = mock(TaxGroupService::class.java)
+        stockOnHandRepository = mock(StockOnHandRepository::class.java)
+        stockMovementRepository = mock(StockMovementRepository::class.java)
         productService =
-            ProductService(productRepository, categoryRepository, organizationRepository, currencyService, taxGroupService)
+            ProductService(
+                productRepository,
+                categoryRepository,
+                organizationRepository,
+                currencyService,
+                taxGroupService,
+                stockOnHandRepository,
+                stockMovementRepository,
+            )
     }
 
     private fun createMockProduct(
@@ -398,6 +412,17 @@ class ProductServiceTest {
 
         assertThrows<BusinessRuleException> {
             productService.deleteProduct(java.util.UUID.fromString("5bb2c240-6e9f-3a0e-8813-ed834a8c079f"), orgId)
+        }
+
+        @Test
+        fun `deleteProduct rejects products with stock or movement history`() {
+            val existing = createMockProduct()
+            `when`(productRepository.findById(existing.id)).thenReturn(Optional.of(existing))
+            `when`(stockMovementRepository.existsByOrganizationIdAndProductId(orgId, existing.id)).thenReturn(true)
+
+            assertThrows<BusinessRuleException> {
+                productService.deleteProduct(existing.id, orgId)
+            }
         }
     }
 
