@@ -536,6 +536,62 @@ class StockMovementServiceTest {
     }
 
     @Test
+    fun `reverseMovement carries serialized receipt serial numbers into compensating adjustment`() {
+        mockWarehouse()
+        answerSave()
+        val product =
+            com.aquinofroilan.tessera.domain.inventory.model.Product(
+                id = productId,
+                sku = "SERIAL",
+                name = "Serialized",
+                listPrice = BigDecimal.ONE,
+                priceCurrency = "USD",
+                organizationId = orgId,
+                isSerialized = true,
+            )
+        whenever(productRepository.findById(productId)).thenReturn(Optional.of(product))
+        val serial =
+            ProductSerial(
+                organizationId = orgId,
+                productId = productId,
+                serialNumber = "SN-1",
+                status = SerialStatus.IN_STOCK,
+                currentWarehouseId = warehouseId,
+            )
+        whenever(
+            productSerialRepository.findByOrganizationIdAndProductIdAndSerialNumberIn(
+                orgId,
+                productId,
+                listOf("SN-1"),
+            ),
+        ).thenReturn(listOf(serial))
+        val movementId = java.util.UUID.fromString("9e0b57e6-ae56-3955-bb0a-78763cf4171e")
+        val original =
+            StockMovement(
+                id = movementId,
+                organizationId = orgId,
+                type = StockMovementType.RECEIPT,
+                productId = productId,
+                warehouseId = warehouseId,
+                serialNumbers = listOf("SN-1"),
+                quantity = BigDecimal.ONE,
+                unitCost = BigDecimal("5"),
+                occurredAt = LocalDateTime.now(),
+                createdBy = userId,
+            )
+        whenever(stockMovementRepository.findById(movementId)).thenReturn(Optional.of(original))
+
+        val reversal = stockMovementService.reverseMovement(movementId, orgId, userId)
+
+        assertThat(reversal.type).isEqualTo(StockMovementType.ADJUSTMENT)
+        assertThat(reversal.quantity).isEqualByComparingTo("-1")
+        assertThat(reversal.serialNumbers).containsExactly("SN-1")
+        assertThat(reversal.reversalOfMovementId).isEqualTo(movementId)
+        assertThat(serial.status).isEqualTo(SerialStatus.ADJUSTED_OUT)
+        assertThat(original.reversed).isTrue()
+    }
+
+    @Test
     fun `reverseMovement reverses a serialized transfer back to its source warehouse`() {
         mockWarehouse()
         mockWarehouse(otherWarehouseId, code = "DEST")
