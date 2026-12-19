@@ -22,6 +22,7 @@ interface StockOnHandQueries {
         warehouseId: java.util.UUID,
         lotNumber: String? = null,
         delta: java.math.BigDecimal,
+        locationId: java.util.UUID? = null,
     ): Boolean
 
     fun get(
@@ -110,6 +111,7 @@ open class StockOnHandQueriesImpl(
         warehouseId: java.util.UUID,
         lotNumber: String?,
         delta: java.math.BigDecimal,
+        locationId: java.util.UUID?,
     ): Boolean {
         if (delta.signum() == 0) return true
         val resolvedLot = lotNumber ?: ""
@@ -124,10 +126,11 @@ open class StockOnHandQueriesImpl(
                  WHERE organization_id = ?::uuid
                    AND product_id = ?::uuid
                    AND warehouse_id = ?::uuid
+                   AND location_id IS NOT DISTINCT FROM ?::uuid
                    AND lot_number = ?
                    AND quantity - (held_quantity + ?) >= 0
                 """
-            val updated = jdbc.update(sql, delta, organizationId, productId, warehouseId, resolvedLot, delta)
+            val updated = jdbc.update(sql, delta, organizationId, productId, warehouseId, locationId, resolvedLot, delta)
             return updated > 0
         } else {
             // Decreasing hold -> just subtract
@@ -139,10 +142,11 @@ open class StockOnHandQueriesImpl(
                  WHERE organization_id = ?::uuid
                    AND product_id = ?::uuid
                    AND warehouse_id = ?::uuid
+                   AND location_id IS NOT DISTINCT FROM ?::uuid
                    AND lot_number = ?
                    AND held_quantity + ? >= 0
                 """
-            val updated = jdbc.update(sql, delta, organizationId, productId, warehouseId, resolvedLot, delta)
+            val updated = jdbc.update(sql, delta, organizationId, productId, warehouseId, locationId, resolvedLot, delta)
             return updated > 0
         }
     }

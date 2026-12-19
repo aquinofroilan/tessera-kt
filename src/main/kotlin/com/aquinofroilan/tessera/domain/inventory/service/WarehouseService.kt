@@ -4,6 +4,8 @@ import com.aquinofroilan.tessera.domain.inventory.dto.CreateWarehouseRequest
 import com.aquinofroilan.tessera.domain.inventory.dto.UpdateWarehouseRequest
 import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
 import com.aquinofroilan.tessera.domain.inventory.repository.WarehouseRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.StockMovementRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.springframework.dao.DuplicateKeyException
@@ -13,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class WarehouseService(
     private val warehouseRepository: WarehouseRepository,
+    private val stockOnHandRepository: StockOnHandRepository,
+    private val stockMovementRepository: StockMovementRepository,
 ) {
     @Transactional
     fun createWarehouse(
@@ -90,7 +94,11 @@ class WarehouseService(
         if (!warehouse.isActive) {
             throw BusinessRuleException("Warehouse is already inactive")
         }
-        // TODO: when #41 lands, block soft delete if warehouse has open stock or movements.
+        if (stockOnHandRepository.existsByOrganizationIdAndWarehouseId(organizationId, warehouseId) ||
+            stockMovementRepository.existsForWarehouse(organizationId, warehouseId)
+        ) {
+            throw BusinessRuleException("Cannot deactivate a warehouse with stock or movement history")
+        }
         warehouse.isActive = false
         return warehouseRepository.save(warehouse)
     }

@@ -6,8 +6,10 @@ import com.aquinofroilan.tessera.domain.inventory.dto.RecordCountRequest
 import com.aquinofroilan.tessera.domain.inventory.model.InventoryCountLine
 import com.aquinofroilan.tessera.domain.inventory.model.InventoryCountSession
 import com.aquinofroilan.tessera.domain.inventory.model.InventoryCountStatus
+import com.aquinofroilan.tessera.domain.inventory.model.SerialStatus
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovementType
 import com.aquinofroilan.tessera.domain.inventory.repository.InventoryCountSessionRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.ProductSerialRepository
 import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
@@ -22,6 +24,7 @@ import java.util.UUID
 class InventoryCountSessionService(
     private val sessionRepository: InventoryCountSessionRepository,
     private val stockOnHandRepository: StockOnHandRepository,
+    private val productSerialRepository: ProductSerialRepository,
     private val warehouseService: WarehouseService,
     private val productService: ProductService,
     private val stockMovementService: StockMovementService,
@@ -47,12 +50,38 @@ class InventoryCountSessionService(
         val lines =
             sohRows.mapIndexed { idx, soh ->
                 val product = productService.getProduct(soh.productId, organizationId)
+                val expectedSerialNumbers =
+                    if (product.isSerialized) {
+                        productSerialRepository
+                            .findByOrganizationIdAndProductIdAndCurrentWarehouseId(
+                                organizationId,
+                                product.id,
+                                warehouse.id,
+                            ).filter {
+                                it.status in setOf(SerialStatus.IN_STOCK, SerialStatus.QUARANTINED) &&
+                                    it.currentLocationId == soh.locationId &&
+                                    it.lotNumber == soh.lotNumber.takeIf(String::isNotEmpty)
+                            }.map { it.serialNumber }.sorted()
+                    } else {
+                        emptyList()
+                    }
+                if (product.isSerialized &&
+                    (soh.quantity.stripTrailingZeros().scale() > 0 ||
+                        soh.quantity.compareTo(BigDecimal(expectedSerialNumbers.size)) != 0)
+                ) {
+                    throw BusinessRuleException(
+                        "Serialized stock does not match its serial records for product '${product.sku}'",
+                    )
+                }
                 InventoryCountLine(
                     lineNumber = idx + 1,
                     productId = product.id,
+                    locationId = soh.locationId,
+                    lotNumber = soh.lotNumber.takeIf(String::isNotEmpty),
                     productSku = product.sku,
                     productName = product.name,
                     expectedQuantity = soh.quantity,
+                    expectedSerialNumbers = expectedSerialNumbers,
                 )
             }
         val session =
@@ -109,17 +138,38 @@ class InventoryCountSessionService(
             throw BusinessRuleException("Cannot record counts on a ${session.status} session")
         }
         val counted = request.countedQuantity ?: throw BusinessRuleException("countedQuantity is required")
+        if (counted.signum() < 0) {
+            throw BusinessRuleException("countedQuantity cannot be negative")
+        }
+        val line =
+            session.lines.firstOrNull { it.id == lineId }
+                ?: throw ResourceNotFoundException("Count line not found in this session: $lineId")
+        val product = productService.getProduct(line.productId, organizationId)
+        if (product.isSerialized) {
+            val serialNumbers =
+                request.countedSerialNumbers
+                    ?: throw BusinessRuleException("countedSerialNumbers is required for serialized products")
+            if (serialNumbers.any(String::isBlank) || serialNumbers.toSet().size != serialNumbers.size) {
+                throw BusinessRuleException("Counted serial numbers must be non-blank and unique")
+            }
+            if (counted.compareTo(BigDecimal(serialNumbers.size)) != 0) {
+                throw BusinessRuleException("countedQuantity must match the number of counted serial numbers")
+            }
+        } else if (!request.countedSerialNumbers.isNullOrEmpty()) {
+            throw BusinessRuleException("countedSerialNumbers can only be provided for serialized products")
+        }
         val updatedLines =
             session.lines.map { line ->
                 if (line.id == lineId) {
-                    line.copy(countedQuantity = counted, notes = request.notes ?: line.notes)
+                    line.copy(
+                        countedQuantity = counted,
+                        countedSerialNumbers = request.countedSerialNumbers,
+                        notes = request.notes ?: line.notes,
+                    )
                 } else {
                     line
                 }
             }
-        if (updatedLines == session.lines) {
-            throw ResourceNotFoundException("Count line not found in this session: $lineId")
-        }
         val nextStatus =
             if (session.status == InventoryCountStatus.DRAFT) InventoryCountStatus.COUNTING else session.status
         return sessionRepository.save(
@@ -152,8 +202,65 @@ class InventoryCountSessionService(
             session.lines.map { line ->
                 val counted = line.countedQuantity!!
                 val variance = counted.subtract(line.expectedQuantity)
-                if (variance.signum() == 0) {
-                    line.copy(varianceQuantity = BigDecimal.ZERO)
+                if (productService.getProduct(line.productId, organizationId).isSerialized) {
+                    if (line.expectedQuantity.stripTrailingZeros().scale() > 0 ||
+                        line.expectedQuantity.compareTo(BigDecimal(line.expectedSerialNumbers.size)) != 0
+                    ) {
+                        throw BusinessRuleException(
+                            "Serialized count session is missing its expected serial snapshot; create a new session",
+                        )
+                    }
+                    val countedSerialNumbers =
+                        line.countedSerialNumbers
+                            ?: throw BusinessRuleException("Counted serial numbers are required for serialized products")
+                    val expected = line.expectedSerialNumbers.toSet()
+                    val countedSet = countedSerialNumbers.toSet()
+                    val movementIds = mutableListOf<UUID>()
+                    val missingSerials = (expected - countedSet).sorted()
+                    if (missingSerials.isNotEmpty()) {
+                        movementIds +=
+                            stockMovementService.createMovement(
+                                CreateStockMovementRequest(
+                                    type = StockMovementType.ADJUSTMENT,
+                                    productId = line.productId,
+                                    warehouseId = session.warehouseId,
+                                    sourceLocationId = line.locationId,
+                                    lotNumber = line.lotNumber,
+                                    serialNumbers = missingSerials,
+                                    quantity = BigDecimal(-missingSerials.size),
+                                    reference = "COUNT-${session.code}",
+                                    notes = "Physical count adjustment (session ${session.code})",
+                                ),
+                                organizationId,
+                                userId,
+                            ).id
+                    }
+                    val additionalSerials = (countedSet - expected).sorted()
+                    if (additionalSerials.isNotEmpty()) {
+                        movementIds +=
+                            stockMovementService.createMovement(
+                                CreateStockMovementRequest(
+                                    type = StockMovementType.ADJUSTMENT,
+                                    productId = line.productId,
+                                    warehouseId = session.warehouseId,
+                                    sourceLocationId = line.locationId,
+                                    lotNumber = line.lotNumber,
+                                    serialNumbers = additionalSerials,
+                                    quantity = BigDecimal(additionalSerials.size),
+                                    reference = "COUNT-${session.code}",
+                                    notes = "Physical count adjustment (session ${session.code})",
+                                ),
+                                organizationId,
+                                userId,
+                            ).id
+                    }
+                    line.copy(
+                        varianceQuantity = variance,
+                        adjustmentMovementId = movementIds.firstOrNull(),
+                        adjustmentMovementIds = movementIds,
+                    )
+                } else if (variance.signum() == 0) {
+                    line.copy(varianceQuantity = BigDecimal.ZERO, adjustmentMovementIds = emptyList())
                 } else {
                     val movement =
                         stockMovementService.createMovement(
@@ -161,6 +268,8 @@ class InventoryCountSessionService(
                                 type = StockMovementType.ADJUSTMENT,
                                 productId = line.productId,
                                 warehouseId = session.warehouseId,
+                                sourceLocationId = line.locationId,
+                                lotNumber = line.lotNumber,
                                 quantity = variance,
                                 reference = "COUNT-${session.code}",
                                 notes = "Physical count adjustment (session ${session.code})",
@@ -171,6 +280,7 @@ class InventoryCountSessionService(
                     line.copy(
                         varianceQuantity = variance,
                         adjustmentMovementId = movement.id,
+                        adjustmentMovementIds = listOf(movement.id),
                     )
                 }
             }
