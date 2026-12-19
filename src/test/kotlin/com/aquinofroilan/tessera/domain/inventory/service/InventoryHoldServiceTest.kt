@@ -39,6 +39,7 @@ class InventoryHoldServiceTest {
 
     @Mock
     private lateinit var stockOnHandQueries: StockOnHandRepository
+
     @Mock
     private lateinit var warehouseLocationRepository: WarehouseLocationRepository
 
@@ -138,14 +139,15 @@ class InventoryHoldServiceTest {
     @Test
     fun `should place hold against only the requested location`() {
         val locationId = UUID.randomUUID()
-        val product = Product(
-            id = productId,
-            organizationId = orgId,
-            sku = "P1",
-            name = "Prod",
-            listPrice = BigDecimal.TEN,
-            priceCurrency = "USD",
-        )
+        val product =
+            Product(
+                id = productId,
+                organizationId = orgId,
+                sku = "P1",
+                name = "Prod",
+                listPrice = BigDecimal.TEN,
+                priceCurrency = "USD",
+            )
         `when`(productRepository.findById(productId)).thenReturn(Optional.of(product))
         `when`(warehouseLocationRepository.findById(locationId)).thenReturn(
             Optional.of(
@@ -158,9 +160,10 @@ class InventoryHoldServiceTest {
                 ),
             ),
         )
-        org.mockito.kotlin.whenever(
-            stockOnHandQueries.applyHold(orgId, productId, warehouseId, "", BigDecimal.TEN, locationId),
-        ).thenReturn(true)
+        org.mockito.kotlin
+            .whenever(
+                stockOnHandQueries.applyHold(orgId, productId, warehouseId, "", BigDecimal.TEN, locationId),
+            ).thenReturn(true)
         `when`(inventoryHoldRepository.save(any())).thenAnswer { it.arguments[0] }
 
         val hold =
@@ -190,9 +193,10 @@ class InventoryHoldServiceTest {
                 createdBy = userId,
             )
         `when`(inventoryHoldRepository.findById(holdId)).thenReturn(Optional.of(hold))
-        org.mockito.kotlin.whenever(
-            stockOnHandQueries.applyHold(orgId, productId, warehouseId, "LOT-1", BigDecimal.TEN.negate(), locationId),
-        ).thenReturn(true)
+        org.mockito.kotlin
+            .whenever(
+                stockOnHandQueries.applyHold(orgId, productId, warehouseId, "LOT-1", BigDecimal.TEN.negate(), locationId),
+            ).thenReturn(true)
         `when`(inventoryHoldRepository.save(any())).thenAnswer { it.arguments[0] }
 
         val released = service.releaseHold(holdId, orgId, userId)

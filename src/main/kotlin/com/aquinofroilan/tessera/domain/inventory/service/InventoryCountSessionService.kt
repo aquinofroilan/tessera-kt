@@ -61,13 +61,16 @@ class InventoryCountSessionService(
                                 it.status in setOf(SerialStatus.IN_STOCK, SerialStatus.QUARANTINED) &&
                                     it.currentLocationId == soh.locationId &&
                                     it.lotNumber == soh.lotNumber.takeIf(String::isNotEmpty)
-                            }.map { it.serialNumber }.sorted()
+                            }.map { it.serialNumber }
+                            .sorted()
                     } else {
                         emptyList()
                     }
                 if (product.isSerialized &&
-                    (soh.quantity.stripTrailingZeros().scale() > 0 ||
-                        soh.quantity.compareTo(BigDecimal(expectedSerialNumbers.size)) != 0)
+                    (
+                        soh.quantity.stripTrailingZeros().scale() > 0 ||
+                            soh.quantity.compareTo(BigDecimal(expectedSerialNumbers.size)) != 0
+                    )
                 ) {
                     throw BusinessRuleException(
                         "Serialized stock does not match its serial records for product '${product.sku}'",
@@ -219,40 +222,42 @@ class InventoryCountSessionService(
                     val missingSerials = (expected - countedSet).sorted()
                     if (missingSerials.isNotEmpty()) {
                         movementIds +=
-                            stockMovementService.createMovement(
-                                CreateStockMovementRequest(
-                                    type = StockMovementType.ADJUSTMENT,
-                                    productId = line.productId,
-                                    warehouseId = session.warehouseId,
-                                    sourceLocationId = line.locationId,
-                                    lotNumber = line.lotNumber,
-                                    serialNumbers = missingSerials,
-                                    quantity = BigDecimal(-missingSerials.size),
-                                    reference = "COUNT-${session.code}",
-                                    notes = "Physical count adjustment (session ${session.code})",
-                                ),
-                                organizationId,
-                                userId,
-                            ).id
+                            stockMovementService
+                                .createMovement(
+                                    CreateStockMovementRequest(
+                                        type = StockMovementType.ADJUSTMENT,
+                                        productId = line.productId,
+                                        warehouseId = session.warehouseId,
+                                        sourceLocationId = line.locationId,
+                                        lotNumber = line.lotNumber,
+                                        serialNumbers = missingSerials,
+                                        quantity = BigDecimal(-missingSerials.size),
+                                        reference = "COUNT-${session.code}",
+                                        notes = "Physical count adjustment (session ${session.code})",
+                                    ),
+                                    organizationId,
+                                    userId,
+                                ).id
                     }
                     val additionalSerials = (countedSet - expected).sorted()
                     if (additionalSerials.isNotEmpty()) {
                         movementIds +=
-                            stockMovementService.createMovement(
-                                CreateStockMovementRequest(
-                                    type = StockMovementType.ADJUSTMENT,
-                                    productId = line.productId,
-                                    warehouseId = session.warehouseId,
-                                    sourceLocationId = line.locationId,
-                                    lotNumber = line.lotNumber,
-                                    serialNumbers = additionalSerials,
-                                    quantity = BigDecimal(additionalSerials.size),
-                                    reference = "COUNT-${session.code}",
-                                    notes = "Physical count adjustment (session ${session.code})",
-                                ),
-                                organizationId,
-                                userId,
-                            ).id
+                            stockMovementService
+                                .createMovement(
+                                    CreateStockMovementRequest(
+                                        type = StockMovementType.ADJUSTMENT,
+                                        productId = line.productId,
+                                        warehouseId = session.warehouseId,
+                                        sourceLocationId = line.locationId,
+                                        lotNumber = line.lotNumber,
+                                        serialNumbers = additionalSerials,
+                                        quantity = BigDecimal(additionalSerials.size),
+                                        reference = "COUNT-${session.code}",
+                                        notes = "Physical count adjustment (session ${session.code})",
+                                    ),
+                                    organizationId,
+                                    userId,
+                                ).id
                     }
                     line.copy(
                         varianceQuantity = variance,

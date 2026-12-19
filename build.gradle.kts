@@ -42,7 +42,7 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("com.github.librepdf:openpdf:3.0.5")
     implementation("com.posthog.java:posthog:1.2.0")
-    implementation("org.springframework.boot:spring-boot-starter-amqp")
+    implementation("org.springframework.boot:spring-boot-starter-rabbitmq")
     implementation("org.jobrunr:jobrunr-spring-boot-4-starter:9.0.5")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")

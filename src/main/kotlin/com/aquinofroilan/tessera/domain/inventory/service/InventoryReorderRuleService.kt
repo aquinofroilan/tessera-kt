@@ -55,15 +55,17 @@ class InventoryReorderRuleService(
         warehouseId: java.util.UUID,
         organizationId: java.util.UUID,
     ) {
-        val product = productRepository.findById(productId).orElseThrow {
-            ResourceNotFoundException("Product not found")
-        }
+        val product =
+            productRepository.findById(productId).orElseThrow {
+                ResourceNotFoundException("Product not found")
+            }
         if (product.organizationId != organizationId) {
             throw ResourceNotFoundException("Product not found")
         }
-        val warehouse = warehouseRepository.findById(warehouseId).orElseThrow {
-            ResourceNotFoundException("Warehouse not found")
-        }
+        val warehouse =
+            warehouseRepository.findById(warehouseId).orElseThrow {
+                ResourceNotFoundException("Warehouse not found")
+            }
         if (warehouse.organizationId != organizationId) {
             throw ResourceNotFoundException("Warehouse not found")
         }
