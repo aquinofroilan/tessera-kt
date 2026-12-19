@@ -23,6 +23,7 @@ data class RecordCountRequest(
     @field:NotNull(message = "Counted quantity is required")
     @field:PositiveOrZero(message = "Counted quantity cannot be negative")
     val countedQuantity: BigDecimal?,
+    val countedSerialNumbers: List<String>? = null,
     val notes: String? = null,
 )
 
@@ -30,12 +31,17 @@ data class CountLineResponse(
     val id: UUID,
     val lineNumber: Int,
     val productId: UUID,
+    val locationId: UUID?,
+    val lotNumber: String?,
     val productSku: String,
     val productName: String,
     val expectedQuantity: BigDecimal,
+    val expectedSerialNumbers: List<String>,
     val countedQuantity: BigDecimal?,
+    val countedSerialNumbers: List<String>?,
     val varianceQuantity: BigDecimal?,
     val adjustmentMovementId: UUID?,
+    val adjustmentMovementIds: List<UUID>,
     val notes: String?,
 ) {
     companion object {
@@ -44,12 +50,17 @@ data class CountLineResponse(
                 id = l.id,
                 lineNumber = l.lineNumber,
                 productId = l.productId,
+                locationId = l.locationId,
+                lotNumber = l.lotNumber,
                 productSku = l.productSku,
                 productName = l.productName,
                 expectedQuantity = l.expectedQuantity,
+                expectedSerialNumbers = l.expectedSerialNumbers,
                 countedQuantity = l.countedQuantity,
+                countedSerialNumbers = l.countedSerialNumbers,
                 varianceQuantity = l.varianceQuantity,
                 adjustmentMovementId = l.adjustmentMovementId,
+                adjustmentMovementIds = l.adjustmentMovementIds,
                 notes = l.notes,
             )
     }

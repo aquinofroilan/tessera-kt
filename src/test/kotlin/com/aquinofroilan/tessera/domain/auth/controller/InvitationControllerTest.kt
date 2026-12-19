@@ -157,7 +157,7 @@ class InvitationControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"email": "existing@example.com", "role": "MEMBER"}"""),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("An invitation has already been sent to this email"))
+            .andExpect(jsonPath("$.detail").value("An invitation has already been sent to this email"))
     }
 
     @Test
@@ -218,7 +218,7 @@ class InvitationControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"token": "bad-token"}"""),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Invalid or expired invitation token"))
+            .andExpect(jsonPath("$.detail").value("Invalid or expired invitation token"))
     }
 
     @Test
@@ -265,7 +265,7 @@ class InvitationControllerTest {
                         """.trimIndent(),
                     ),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Invalid or expired invitation token"))
+            .andExpect(jsonPath("$.detail").value("Invalid or expired invitation token"))
     }
 
     @Test
@@ -284,7 +284,7 @@ class InvitationControllerTest {
         mockMvc
             .perform(delete("/api/v1/auth/invitations/52a14436-99e0-5e9d-9396-3a670fc505c0"))
             .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Invitation is not pending"))
+            .andExpect(jsonPath("$.detail").value("Invitation is not pending"))
     }
 
     @Test

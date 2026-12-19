@@ -193,7 +193,7 @@ class WarehouseControllerTest {
                         }""",
                     ),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Warehouse with code 'MAIN' already exists in this organization"))
+            .andExpect(jsonPath("$.detail").value("Warehouse with code 'MAIN' already exists in this organization"))
     }
 
     @Test

@@ -175,7 +175,7 @@ class SessionControllerTest {
                 delete("/api/v1/auth/sessions/00000000-0000-0000-0000-000000000000")
                     .header("Authorization", "Bearer $currentToken"),
             ).andExpect(status().isNotFound)
-            .andExpect(jsonPath("$.error").value("Session not found"))
+            .andExpect(jsonPath("$.detail").value("Session not found"))
     }
 
     @Test
@@ -188,7 +188,7 @@ class SessionControllerTest {
                 delete("/api/v1/auth/sessions/00000000-0000-0000-0000-000000000199")
                     .header("Authorization", "Bearer $currentToken"),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Cannot revoke the current session"))
+            .andExpect(jsonPath("$.detail").value("Cannot revoke the current session"))
     }
 
     @Test

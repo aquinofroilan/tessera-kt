@@ -222,7 +222,7 @@ class InvoiceControllerTest {
         mockMvc
             .perform(get("/api/v1/finance/ar/invoices?status=INVALID_STATUS"))
             .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Invalid status 'INVALID_STATUS'"))
+            .andExpect(jsonPath("$.detail").value("Invalid status 'INVALID_STATUS'"))
     }
 
     @Test

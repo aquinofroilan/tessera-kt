@@ -112,10 +112,11 @@ class WarehouseLocationService(
         }
 
         if (request.parentLocationIdProvided) {
-            location.parentLocationId = request.parentLocationId?.let { parentId ->
-                validateParent(location, parentId, organizationId)
-                parentId
-            }
+            location.parentLocationId =
+                request.parentLocationId?.let { parentId ->
+                    validateParent(location, parentId, organizationId)
+                    parentId
+                }
         }
 
         request.type?.let { location.type = it }

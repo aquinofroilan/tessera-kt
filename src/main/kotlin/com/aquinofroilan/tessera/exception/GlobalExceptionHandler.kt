@@ -14,6 +14,7 @@ import org.springframework.http.converter.HttpMessageConverter
 import org.springframework.http.server.ServerHttpRequest
 import org.springframework.http.server.ServerHttpResponse
 import org.springframework.http.server.ServletServerHttpResponse
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.validation.FieldError
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -27,22 +28,22 @@ import java.sql.SQLException
 import java.util.UUID
 
 @RestControllerAdvice
-class GlobalExceptionHandler : ResponseEntityExceptionHandler(), ResponseBodyAdvice<Any> {
+class GlobalExceptionHandler :
+    ResponseEntityExceptionHandler(),
+    ResponseBodyAdvice<Any> {
     private val log = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)
 
     @ExceptionHandler(ResourceNotFoundException::class)
     fun handleNotFound(
         e: ResourceNotFoundException,
         request: HttpServletRequest,
-    ): ResponseEntity<Any> =
-        response(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", e.message ?: "Resource not found", request)
+    ): ResponseEntity<Any> = response(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", e.message ?: "Resource not found", request)
 
     @ExceptionHandler(BusinessRuleException::class)
     fun handleBusinessRule(
         e: BusinessRuleException,
         request: HttpServletRequest,
-    ): ResponseEntity<Any> =
-        response(HttpStatus.BAD_REQUEST, "BUSINESS_RULE_VIOLATION", e.message ?: "Invalid request", request)
+    ): ResponseEntity<Any> = response(HttpStatus.BAD_REQUEST, "BUSINESS_RULE_VIOLATION", e.message ?: "Invalid request", request)
 
     @ExceptionHandler(UnprocessableRequestException::class)
     fun handleUnprocessable(
@@ -62,15 +63,19 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler(), ResponseBodyAdv
     fun handleAuthentication(
         e: AuthenticationException,
         request: HttpServletRequest,
-    ): ResponseEntity<Any> =
-        response(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", e.message ?: "Authentication failed", request)
+    ): ResponseEntity<Any> = response(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", e.message ?: "Authentication failed", request)
+
+    @ExceptionHandler(AccessDeniedException::class)
+    fun handleAccessDenied(
+        e: AccessDeniedException,
+        request: HttpServletRequest,
+    ): ResponseEntity<Any> = response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", e.message ?: "Insufficient permissions", request)
 
     @ExceptionHandler(IllegalArgumentException::class)
     fun handleBadRequest(
         e: IllegalArgumentException,
         request: HttpServletRequest,
-    ): ResponseEntity<Any> =
-        response(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", e.message ?: "Invalid request", request)
+    ): ResponseEntity<Any> = response(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", e.message ?: "Invalid request", request)
 
     @ExceptionHandler(IllegalStateException::class)
     fun handleIllegalState(
@@ -95,8 +100,7 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler(), ResponseBodyAdv
     fun handleFeatureNotEnabled(
         e: FeatureNotEnabledException,
         request: HttpServletRequest,
-    ): ResponseEntity<Any> =
-        response(HttpStatus.FORBIDDEN, "FEATURE_NOT_ENABLED", e.message ?: "Feature is not enabled", request)
+    ): ResponseEntity<Any> = response(HttpStatus.FORBIDDEN, "FEATURE_NOT_ENABLED", e.message ?: "Feature is not enabled", request)
 
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(
@@ -200,7 +204,9 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler(), ResponseBodyAdv
         if (legacyError.keys != setOf("error")) return body
 
         val status =
-            (response as? ServletServerHttpResponse)?.servletResponse?.status
+            (response as? ServletServerHttpResponse)
+                ?.servletResponse
+                ?.status
                 ?.takeIf { it in 400..599 }
                 ?.let(HttpStatusCode::valueOf)
                 ?: HttpStatus.BAD_REQUEST
@@ -227,8 +233,7 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler(), ResponseBodyAdv
             .body(problem)
     }
 
-    private fun requestPath(request: WebRequest): String? =
-        (request as? ServletWebRequest)?.request?.requestURI
+    private fun requestPath(request: WebRequest): String? = (request as? ServletWebRequest)?.request?.requestURI
 
     private fun dataIntegrityDetail(exception: DataIntegrityViolationException): String {
         val causes = generateSequence<Throwable>(exception) { it.cause }.toList()

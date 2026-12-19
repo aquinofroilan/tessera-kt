@@ -165,7 +165,7 @@ class AuthControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestJson),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Username already exists"))
+            .andExpect(jsonPath("$.detail").value("Username already exists"))
     }
 
     @Test
@@ -197,7 +197,7 @@ class AuthControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestJson),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Email already exists"))
+            .andExpect(jsonPath("$.detail").value("Email already exists"))
     }
 
     @Test
@@ -338,7 +338,7 @@ class AuthControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestJson),
             ).andExpect(status().isUnauthorized)
-            .andExpect(jsonPath("$.error").value("Invalid username or password"))
+            .andExpect(jsonPath("$.detail").value("Invalid username or password"))
     }
 
     @Test
@@ -396,7 +396,7 @@ class AuthControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestJson),
             ).andExpect(status().isUnauthorized)
-            .andExpect(jsonPath("$.error").value("User account is inactive"))
+            .andExpect(jsonPath("$.detail").value("User account is inactive"))
     }
 
     @Test
@@ -449,7 +449,7 @@ class AuthControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestJson),
             ).andExpect(status().isUnauthorized)
-            .andExpect(jsonPath("$.error").value("Invalid or expired refresh token"))
+            .andExpect(jsonPath("$.detail").value("Invalid or expired refresh token"))
     }
 
     @Test
@@ -627,7 +627,7 @@ class AuthControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestJson),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Invalid or expired reset token"))
+            .andExpect(jsonPath("$.detail").value("Invalid or expired reset token"))
     }
 
     @Test
@@ -766,7 +766,7 @@ class AuthControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"organizationId": "595d3c91-ee25-67cc-6522-f2f3b0e0ffb2"}"""),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("You do not have access to this organization"))
+            .andExpect(jsonPath("$.detail").value("You do not have access to this organization"))
     }
 
     private fun setupAuth(

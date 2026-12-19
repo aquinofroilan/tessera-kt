@@ -12,7 +12,9 @@ import java.io.File
 import java.io.IOException
 
 /** Loads project .env values early enough for Spring profile-specific configuration. */
-class DotenvEnvironmentPostProcessor : EnvironmentPostProcessor, Ordered {
+class DotenvEnvironmentPostProcessor :
+    EnvironmentPostProcessor,
+    Ordered {
     private val log = LoggerFactory.getLogger(DotenvEnvironmentPostProcessor::class.java)
 
     override fun postProcessEnvironment(
