@@ -217,7 +217,7 @@ class JournalEntryControllerTest {
                         """.trimIndent(),
                     ),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Journal entry must balance: debits (100.00) != credits (50.00)"))
+            .andExpect(jsonPath("$.detail").value("Journal entry must balance: debits (100.00) != credits (50.00)"))
     }
 
     @Test
@@ -258,7 +258,7 @@ class JournalEntryControllerTest {
         mockMvc
             .perform(get("/api/v1/finance/journal/00000000-0000-0000-0000-000000000000"))
             .andExpect(status().isNotFound)
-            .andExpect(jsonPath("$.error").value("Journal entry not found"))
+            .andExpect(jsonPath("$.detail").value("Journal entry not found"))
     }
 
     @Test

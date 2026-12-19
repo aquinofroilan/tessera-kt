@@ -1,7 +1,7 @@
 package com.aquinofroilan.tessera.config
 
-import com.aquinofroilan.tessera.security.TesseraPermissionEvaluator
 import com.aquinofroilan.tessera.exception.ApiProblemDetails
+import com.aquinofroilan.tessera.security.TesseraPermissionEvaluator
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration

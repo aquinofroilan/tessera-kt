@@ -64,8 +64,7 @@ class WarehouseLocationController(
     fun getLocation(
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
-    ): ResponseEntity<WarehouseLocationResponse> =
-        ResponseEntity.ok(warehouseLocationService.getLocation(id, orgId).toResponse())
+    ): ResponseEntity<WarehouseLocationResponse> = ResponseEntity.ok(warehouseLocationService.getLocation(id, orgId).toResponse())
 
     @PatchMapping("/{id}")
     @PreAuthorize("hasAuthority('inventory:write')")
@@ -81,8 +80,7 @@ class WarehouseLocationController(
     fun deactivateLocation(
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
-    ): ResponseEntity<WarehouseLocationResponse> =
-        ResponseEntity.ok(warehouseLocationService.deactivateLocation(id, orgId).toResponse())
+    ): ResponseEntity<WarehouseLocationResponse> = ResponseEntity.ok(warehouseLocationService.deactivateLocation(id, orgId).toResponse())
 
     private fun WarehouseLocation.toResponse() =
         WarehouseLocationResponse(

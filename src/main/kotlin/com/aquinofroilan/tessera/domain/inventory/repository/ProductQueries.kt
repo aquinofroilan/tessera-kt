@@ -73,12 +73,13 @@ open class ProductQueriesImpl(
                 "p.sku ASC, p.id ASC"
             } else {
                 sort.joinToString(", ") { order ->
-                    val property = when (order.property) {
-                        "sku" -> "p.sku"
-                        "name" -> "p.name"
-                        "id" -> "p.id"
-                        else -> "p.sku"
-                    }
+                    val property =
+                        when (order.property) {
+                            "sku" -> "p.sku"
+                            "name" -> "p.name"
+                            "id" -> "p.id"
+                            else -> "p.sku"
+                        }
                     "$property ${if (order.isAscending) "ASC" else "DESC"}"
                 }
             }

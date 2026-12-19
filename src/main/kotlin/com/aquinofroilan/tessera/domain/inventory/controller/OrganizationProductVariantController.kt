@@ -37,7 +37,11 @@ class OrganizationProductVariantController(
             optionalPageable(
                 page,
                 size,
-                Sort.by("productId").ascending().and(Sort.by("code").ascending()).and(Sort.by("id").ascending()),
+                Sort
+                    .by("productId")
+                    .ascending()
+                    .and(Sort.by("code").ascending())
+                    .and(Sort.by("id").ascending()),
             )
         val normalizedSearch = search?.trim()?.takeIf(String::isNotEmpty)
         val hasExtendedFilters = categoryId != null || normalizedSearch != null
