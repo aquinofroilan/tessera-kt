@@ -39,13 +39,13 @@ repositories {
 
 dependencies {
     implementation("org.apache.poi:poi-ooxml:6.0.0")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.86")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("com.github.librepdf:openpdf:3.0.5")
     implementation("com.posthog.java:posthog:1.2.0")
     implementation("org.springframework.boot:spring-boot-starter-amqp")
     implementation("org.jobrunr:jobrunr-spring-boot-4-starter:9.0.5")
     implementation("org.springframework.boot:spring-boot-starter-security")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.86")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")
     implementation("org.springframework.boot:spring-boot-starter-web")
