@@ -153,7 +153,7 @@ class ApiKeyControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"name": "Bad Key", "permissions": ["bad:perm"]}"""),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Invalid permissions: bad:perm"))
+            .andExpect(jsonPath("$.detail").value("Invalid permissions: bad:perm"))
     }
 
     @Test
@@ -196,7 +196,7 @@ class ApiKeyControllerTest {
         mockMvc
             .perform(delete("/api/v1/auth/api-keys/32a14436-99e0-5e9d-9396-3a670fc505c0"))
             .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("API key is already revoked"))
+            .andExpect(jsonPath("$.detail").value("API key is already revoked"))
     }
 
     @Test

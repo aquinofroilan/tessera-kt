@@ -14,7 +14,10 @@ class WarehouseLocationCapacityService(
     private val stockOnHandRepository: StockOnHandRepository,
     private val productRepository: ProductRepository,
 ) {
-    fun validateCurrentStock(location: WarehouseLocation, organizationId: UUID) {
+    fun validateCurrentStock(
+        location: WarehouseLocation,
+        organizationId: UUID,
+    ) {
         if (location.maxWeightKg == null && location.maxVolumeCbm == null) return
         val currentLoad = currentLoad(location, organizationId)
         validateLimit("weight", currentLoad.weightKg, location.maxWeightKg)

@@ -174,7 +174,7 @@ class AccountControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"code": "1000", "name": "Cash", "type": "ASSET"}"""),
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Account with code '1000' already exists"))
+            .andExpect(jsonPath("$.detail").value("Account with code '1000' already exists"))
     }
 
     @Test
@@ -214,7 +214,7 @@ class AccountControllerTest {
         mockMvc
             .perform(get("/api/v1/finance/accounts/00000000-0000-0000-0000-000000000000"))
             .andExpect(status().isNotFound)
-            .andExpect(jsonPath("$.error").value("Account not found"))
+            .andExpect(jsonPath("$.detail").value("Account not found"))
     }
 
     @Test
@@ -248,7 +248,7 @@ class AccountControllerTest {
         mockMvc
             .perform(delete("/api/v1/finance/accounts/12a14436-99e0-5e9d-9396-3a670fc505c0"))
             .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("System accounts cannot be deleted"))
+            .andExpect(jsonPath("$.detail").value("System accounts cannot be deleted"))
     }
 
     @Test
@@ -277,6 +277,6 @@ class AccountControllerTest {
         mockMvc
             .perform(get("/api/v1/finance/accounts").param("type", "INVALID"))
             .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.error").value("Invalid account type 'INVALID'"))
+            .andExpect(jsonPath("$.detail").value("Invalid account type 'INVALID'"))
     }
 }
