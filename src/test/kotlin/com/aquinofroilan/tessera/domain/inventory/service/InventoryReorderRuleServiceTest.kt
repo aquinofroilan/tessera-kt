@@ -128,46 +128,50 @@ class InventoryReorderRuleServiceTest {
                 service.createRule(request, orgId)
             }
 
-            @Test
-            fun `createRule rejects product or warehouse owned by another organization`() {
-                `when`(productRepository.findById(productId)).thenReturn(
-                    Optional.of(
-                        Product(
-                            id = productId,
-                            organizationId = otherOrgId,
-                            sku = "P1",
-                            name = "Product",
-                            listPrice = BigDecimal.ONE,
-                            priceCurrency = "USD",
-                        ),
+        @Test
+        fun `createRule rejects product or warehouse owned by another organization`() {
+            `when`(productRepository.findById(productId)).thenReturn(
+                Optional.of(
+                    Product(
+                        id = productId,
+                        organizationId = otherOrgId,
+                        sku = "P1",
+                        name = "Product",
+                        listPrice = BigDecimal.ONE,
+                        priceCurrency = "USD",
                     ),
+                ),
+            )
+            val request =
+                CreateReorderRuleRequest(
+                    productId = productId,
+                    warehouseId = warehouseId,
+                    reorderPoint = BigDecimal.TEN,
                 )
-                val request =
-                    CreateReorderRuleRequest(
-                        productId = productId,
-                        warehouseId = warehouseId,
-                        reorderPoint = BigDecimal.TEN,
-                    )
 
-                assertThrows<ResourceNotFoundException> { service.createRule(request, orgId) }
-                org.mockito.Mockito.verify(reorderRuleRepository, org.mockito.Mockito.never()).save(any<InventoryReorderRule>())
-            }
+            assertThrows<ResourceNotFoundException> { service.createRule(request, orgId) }
+            org.mockito.Mockito
+                .verify(reorderRuleRepository, org.mockito.Mockito.never())
+                .save(any<InventoryReorderRule>())
+        }
 
-            @Test
-            fun `createRule rejects a warehouse owned by another organization`() {
-                `when`(warehouseRepository.findById(warehouseId)).thenReturn(
-                    Optional.of(Warehouse(id = warehouseId, organizationId = otherOrgId, code = "WH", name = "Warehouse")),
+        @Test
+        fun `createRule rejects a warehouse owned by another organization`() {
+            `when`(warehouseRepository.findById(warehouseId)).thenReturn(
+                Optional.of(Warehouse(id = warehouseId, organizationId = otherOrgId, code = "WH", name = "Warehouse")),
+            )
+            val request =
+                CreateReorderRuleRequest(
+                    productId = productId,
+                    warehouseId = warehouseId,
+                    reorderPoint = BigDecimal.TEN,
                 )
-                val request =
-                    CreateReorderRuleRequest(
-                        productId = productId,
-                        warehouseId = warehouseId,
-                        reorderPoint = BigDecimal.TEN,
-                    )
 
-                assertThrows<ResourceNotFoundException> { service.createRule(request, orgId) }
-                org.mockito.Mockito.verify(reorderRuleRepository, org.mockito.Mockito.never()).save(any<InventoryReorderRule>())
-            }
+            assertThrows<ResourceNotFoundException> { service.createRule(request, orgId) }
+            org.mockito.Mockito
+                .verify(reorderRuleRepository, org.mockito.Mockito.never())
+                .save(any<InventoryReorderRule>())
+        }
         assertThat(ex.message).contains("already exists")
     }
 

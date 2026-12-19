@@ -239,8 +239,9 @@ class StockMovementService(
         }
         val compensating =
             if (original.type == StockMovementType.TRANSFER) {
-                val destinationWarehouseId = original.transferToWarehouseId
-                    ?: throw BusinessRuleException("Transfer movement has no destination warehouse")
+                val destinationWarehouseId =
+                    original.transferToWarehouseId
+                        ?: throw BusinessRuleException("Transfer movement has no destination warehouse")
                 createMovement(
                     CreateStockMovementRequest(
                         type = StockMovementType.TRANSFER,
@@ -695,7 +696,6 @@ class StockMovementService(
                         productSerialRepository.save(existing)
                     }
                 }
-
             }
             StockMovementType.WIP_RECEIPT -> {
                 // Similar to RECEIPT

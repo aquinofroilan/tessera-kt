@@ -263,7 +263,7 @@ class InventoryCountSessionServiceTest {
             whenever(movementService.createMovement(any<CreateStockMovementRequest>(), any(), any())).thenAnswer {
                 movementNumber += 1
                 StockMovement(
-                    id = java.util.UUID.fromString("00000000-0000-0000-0000-00000000002${movementNumber}"),
+                    id = java.util.UUID.fromString("00000000-0000-0000-0000-00000000002$movementNumber"),
                     organizationId = orgId,
                     type = StockMovementType.ADJUSTMENT,
                     productId = productAId,
