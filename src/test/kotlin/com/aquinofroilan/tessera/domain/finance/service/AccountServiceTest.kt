@@ -288,15 +288,18 @@ class AccountServiceTest {
     }
 
     @Test
-    fun `listAccounts should return active accounts`() {
+    fun `listAccounts should include inactive accounts by default`() {
         val accounts =
             listOf(
                 createMockAccount(id = java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a")),
-                createMockAccount(id = java.util.UUID.fromString("19770c7a-8b4f-3b6e-adb1-3631faff91ec"), name = "Receivables"),
+                createMockAccount(
+                    id = java.util.UUID.fromString("19770c7a-8b4f-3b6e-adb1-3631faff91ec"),
+                    name = "Receivables",
+                    isActive = false,
+                ),
             )
-        `when`(
-            accountRepository.findByOrganizationIdAndIsActive(java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"), true),
-        ).thenReturn(accounts)
+        `when`(accountRepository.findByOrganizationId(java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d")))
+            .thenReturn(accounts)
 
         val result =
             accountService.listAccounts(
@@ -306,7 +309,31 @@ class AccountServiceTest {
             )
 
         assertThat(result).hasSize(2)
-        verify(accountRepository).findByOrganizationIdAndIsActive(java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"), true)
+        assertThat(result.map { it.isActive }).containsExactly(true, false)
+        verify(accountRepository).findByOrganizationId(java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"))
+    }
+
+    @Test
+    fun `listAccounts should filter inactive accounts when activeOnly is requested`() {
+        val accounts = listOf(createMockAccount(id = java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a")))
+        `when`(
+            accountRepository.findByOrganizationIdAndIsActive(
+                java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
+                true,
+            ),
+        ).thenReturn(accounts)
+
+        val result =
+            accountService.listAccounts(
+                java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
+                activeOnly = true,
+            )
+
+        assertThat(result).containsExactlyElementsOf(accounts)
+        verify(accountRepository).findByOrganizationIdAndIsActive(
+            java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
+            true,
+        )
     }
 
     @Test
@@ -314,10 +341,9 @@ class AccountServiceTest {
         val accounts =
             listOf(createMockAccount(id = java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"), type = AccountType.EXPENSE))
         `when`(
-            accountRepository.findByOrganizationIdAndTypeAndIsActive(
+            accountRepository.findByOrganizationIdAndType(
                 java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
                 AccountType.EXPENSE,
-                true,
             ),
         ).thenReturn(accounts)
 
@@ -332,10 +358,9 @@ class AccountServiceTest {
         assertThat(result[0].type).isEqualTo(AccountType.EXPENSE)
         verify(
             accountRepository,
-        ).findByOrganizationIdAndTypeAndIsActive(
+        ).findByOrganizationIdAndType(
             java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
             AccountType.EXPENSE,
-            true,
         )
     }
 
@@ -349,10 +374,9 @@ class AccountServiceTest {
                 ),
             )
         `when`(
-            accountRepository.findByOrganizationIdAndParentIdAndIsActive(
+            accountRepository.findByOrganizationIdAndParentId(
                 java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
                 java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"),
-                true,
             ),
         ).thenReturn(accounts)
 
@@ -367,10 +391,9 @@ class AccountServiceTest {
         assertThat(result[0].parentId).isEqualTo(java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"))
         verify(
             accountRepository,
-        ).findByOrganizationIdAndParentIdAndIsActive(
+        ).findByOrganizationIdAndParentId(
             java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
             java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"),
-            true,
         )
     }
 
@@ -378,11 +401,10 @@ class AccountServiceTest {
     fun `listAccounts should filter by type and parentId combined`() {
         val accounts = listOf(createMockAccount(id = java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a")))
         `when`(
-            accountRepository.findByOrganizationIdAndTypeAndParentIdAndIsActive(
+            accountRepository.findByOrganizationIdAndTypeAndParentId(
                 java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
                 AccountType.ASSET,
                 java.util.UUID.fromString("a287d498-1fce-3c08-926f-097971e137a0"),
-                true,
             ),
         ).thenReturn(accounts)
 
@@ -396,12 +418,49 @@ class AccountServiceTest {
         assertThat(result).hasSize(1)
         verify(
             accountRepository,
-        ).findByOrganizationIdAndTypeAndParentIdAndIsActive(
+        ).findByOrganizationIdAndTypeAndParentId(
             java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
             AccountType.ASSET,
             java.util.UUID.fromString("a287d498-1fce-3c08-926f-097971e137a0"),
-            true,
         )
+    }
+
+    @Test
+    fun `activateAccount should reactivate account`() {
+        val account =
+            createMockAccount(
+                id = java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"),
+                isActive = false,
+            )
+        `when`(accountRepository.findById(account.id)).thenReturn(Optional.of(account))
+        `when`(accountRepository.save(any<Account>())).thenAnswer { it.arguments[0] }
+
+        val result =
+            accountService.activateAccount(
+                account.id,
+                java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
+            )
+
+        assertThat(result.isActive).isTrue()
+        verify(accountRepository).save(account)
+    }
+
+    @Test
+    fun `activateAccount should not activate account from another organization`() {
+        val account =
+            createMockAccount(
+                id = java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"),
+                organizationId = java.util.UUID.fromString("fbede99a-0bef-3bf9-ba0b-8d28f050479d"),
+                isActive = false,
+            )
+        `when`(accountRepository.findById(account.id)).thenReturn(Optional.of(account))
+
+        assertThrows<ResourceNotFoundException> {
+            accountService.activateAccount(
+                account.id,
+                java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"),
+            )
+        }
     }
 
     @Test

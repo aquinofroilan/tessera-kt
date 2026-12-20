@@ -52,6 +52,7 @@ class AccountController(
         @CurrentOrganizationId orgId: UUID,
         @RequestParam(required = false) type: String?,
         @RequestParam(required = false) parentId: java.util.UUID?,
+        @RequestParam(required = false, defaultValue = "false") activeOnly: Boolean,
     ): ResponseEntity<Any> {
         val accountType =
             if (type != null) {
@@ -66,7 +67,7 @@ class AccountController(
                 null
             }
 
-        val accounts = accountService.listAccounts(orgId, accountType, parentId)
+        val accounts = accountService.listAccounts(orgId, accountType, parentId, activeOnly)
         return ResponseEntity.ok(accounts.map { it.toResponse() })
     }
 
@@ -88,6 +89,16 @@ class AccountController(
         @Valid @RequestBody request: UpdateAccountRequest,
     ): ResponseEntity<Any> {
         val account = accountService.updateAccount(id, request, orgId)
+        return ResponseEntity.ok(account.toResponse())
+    }
+
+    @PostMapping("/{id}/activate")
+    @PreAuthorize("hasAuthority('account:update')")
+    fun activateAccount(
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: java.util.UUID,
+    ): ResponseEntity<Any> {
+        val account = accountService.activateAccount(id, orgId)
         return ResponseEntity.ok(account.toResponse())
     }
 

@@ -104,14 +104,35 @@ class AccountService(
         organizationId: java.util.UUID,
         type: AccountType? = null,
         parentId: java.util.UUID? = null,
+        activeOnly: Boolean = false,
     ): List<Account> =
         when {
-            type != null && parentId != null ->
+            type != null && parentId != null && activeOnly ->
                 accountRepository.findByOrganizationIdAndTypeAndParentIdAndIsActive(organizationId, type, parentId, true)
-            type != null -> accountRepository.findByOrganizationIdAndTypeAndIsActive(organizationId, type, true)
-            parentId != null -> accountRepository.findByOrganizationIdAndParentIdAndIsActive(organizationId, parentId, true)
-            else -> accountRepository.findByOrganizationIdAndIsActive(organizationId, true)
+            type != null && parentId != null -> accountRepository.findByOrganizationIdAndTypeAndParentId(organizationId, type, parentId)
+            type != null && activeOnly -> accountRepository.findByOrganizationIdAndTypeAndIsActive(organizationId, type, true)
+            type != null -> accountRepository.findByOrganizationIdAndType(organizationId, type)
+            parentId != null && activeOnly -> accountRepository.findByOrganizationIdAndParentIdAndIsActive(organizationId, parentId, true)
+            parentId != null -> accountRepository.findByOrganizationIdAndParentId(organizationId, parentId)
+            activeOnly -> accountRepository.findByOrganizationIdAndIsActive(organizationId, true)
+            else -> accountRepository.findByOrganizationId(organizationId)
         }
+
+    @Transactional
+    fun activateAccount(
+        accountId: java.util.UUID,
+        organizationId: java.util.UUID,
+    ): Account {
+        val account =
+            accountRepository.findById(accountId).orElseThrow {
+                ResourceNotFoundException("Account not found")
+            }
+        if (account.organizationId != organizationId) {
+            throw ResourceNotFoundException("Account not found")
+        }
+        account.isActive = true
+        return accountRepository.save(account)
+    }
 
     @Transactional
     fun deleteAccount(
