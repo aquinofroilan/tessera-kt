@@ -19,7 +19,7 @@ data class CreateVendorRequest(
     val paymentTermDays: Int = 30,
     val defaultExpenseAccountId: java.util.UUID? = null,
     val status: VendorStatus = VendorStatus.ACTIVE,
-    @field:Pattern(regexp = "^[A-Za-z]{3}$", message = "Currency code must be a 3-letter ISO code")
+    @field:Pattern(regexp = "^\\s*[A-Za-z]{3}\\s*$", message = "Currency code must be a 3-letter ISO code")
     val currencyCode: String? = null,
     @field:Size(max = 64)
     val taxId: String? = null,
@@ -54,7 +54,7 @@ data class UpdateVendorRequest(
     val paymentTermDays: Int? = null,
     val defaultExpenseAccountId: java.util.UUID? = null,
     val status: VendorStatus? = null,
-    @field:Pattern(regexp = "^[A-Za-z]{3}$", message = "Currency code must be a 3-letter ISO code")
+    @field:Pattern(regexp = "^\\s*[A-Za-z]{3}\\s*$", message = "Currency code must be a 3-letter ISO code")
     val currencyCode: String? = null,
     @field:Size(max = 64)
     val taxId: String? = null,

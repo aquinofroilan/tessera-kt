@@ -28,6 +28,7 @@ class CurrencyController(
 
     private fun Currency.toResponse() =
         CurrencyResponse(
+            id = code,
             code = code,
             name = name,
             symbol = symbol,

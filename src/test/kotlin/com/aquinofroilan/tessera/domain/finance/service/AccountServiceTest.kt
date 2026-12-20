@@ -482,10 +482,26 @@ class AccountServiceTest {
         verify(accountRepository).saveAll(captor.capture())
 
         val savedAccounts = captor.firstValue
-        assertThat(savedAccounts).hasSize(23)
+        assertThat(savedAccounts).hasSize(29)
+        assertThat(savedAccounts.map { it.code }).contains("2150", "2160", "1010", "1400", "6000", "6100")
         assertThat(savedAccounts).allMatch { it.isSystemAccount }
         assertThat(savedAccounts).allMatch { it.organizationId == java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d") }
         assertThat(savedAccounts).allMatch { it.isActive }
+    }
+
+    @Test
+    fun `seedDefaultAccounts adds missing accounts to an existing organization`() {
+        val organizationId = java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d")
+        `when`(accountRepository.existsByOrganizationIdAndCode(any(), any())).thenAnswer {
+            it.getArgument<String>(1) != "2160"
+        }
+        `when`(accountRepository.saveAll(any<List<Account>>())).thenAnswer { it.arguments[0] }
+
+        accountService.seedDefaultAccounts(organizationId)
+
+        val captor = argumentCaptor<List<Account>>()
+        verify(accountRepository).saveAll(captor.capture())
+        assertThat(captor.firstValue.map { it.code }).containsExactly("2160")
     }
 
     private fun createMockAccount(

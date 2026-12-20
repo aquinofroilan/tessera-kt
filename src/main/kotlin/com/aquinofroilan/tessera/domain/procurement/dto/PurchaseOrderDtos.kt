@@ -5,6 +5,7 @@ import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Positive
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -34,6 +35,8 @@ data class CreatePurchaseOrderRequest(
     @field:NotEmpty(message = "At least one line item is required")
     @field:Valid
     val lines: List<CreatePurchaseOrderLineRequest>,
+    @field:Pattern(regexp = "^\\s*[A-Za-z]{3}\\s*$", message = "Currency code must be a 3-letter ISO code")
+    val currencyCode: String? = null,
 )
 
 data class ReceivePurchaseOrderLine(
@@ -131,6 +134,7 @@ data class PurchaseOrderResponse(
     val expectedDate: String?,
     val referenceNumber: String?,
     val organizationId: java.util.UUID,
+    val currencyCode: String,
     val status: PurchaseOrderStatus,
     val lines: List<PurchaseOrderLineResponse>,
     val totalAmount: BigDecimal,
@@ -153,6 +157,7 @@ data class PurchaseOrderResponse(
                 expectedDate = po.expectedDate?.toString(),
                 referenceNumber = po.referenceNumber,
                 organizationId = po.organizationId,
+                currencyCode = po.currencyCode,
                 status = po.status,
                 lines =
                     po.lines.map { line ->

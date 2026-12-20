@@ -2,14 +2,18 @@ package com.aquinofroilan.tessera.domain.procurement.service
 
 import com.aquinofroilan.tessera.domain.finance.dto.BillLineRequest
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
+import com.aquinofroilan.tessera.domain.finance.model.AccountType
 import com.aquinofroilan.tessera.domain.finance.model.Bill
 import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.service.BillService
+import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.inventory.dto.CreateStockMovementRequest
+import com.aquinofroilan.tessera.domain.inventory.model.Product
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovementType
 import com.aquinofroilan.tessera.domain.inventory.service.ProductService
 import com.aquinofroilan.tessera.domain.inventory.service.StockMovementService
 import com.aquinofroilan.tessera.domain.inventory.service.WarehouseService
+import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchLineResult
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchResult
@@ -20,10 +24,12 @@ import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequ
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrder
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderLine
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
+import com.aquinofroilan.tessera.domain.procurement.model.Vendor
 import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.repository.PurchaseOrderRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
+import com.aquinofroilan.tessera.util.CurrencyCodeNormalizer
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -43,6 +49,8 @@ class PurchaseOrderService(
     private val accountRepository: AccountRepository,
     private val billService: BillService,
     private val journalEntryService: com.aquinofroilan.tessera.domain.finance.service.JournalEntryService,
+    private val organizationRepository: OrganizationRepository,
+    private val currencyService: CurrencyService,
 ) {
     @Transactional
     fun createPurchaseOrder(
@@ -54,6 +62,12 @@ class PurchaseOrderService(
         if (vendor.status != VendorStatus.ACTIVE) {
             throw BusinessRuleException("Cannot create a purchase order for an inactive vendor")
         }
+        val currencyCode =
+            CurrencyCodeNormalizer.normalize(
+                request.currencyCode ?: vendor.currencyCode ?: getOrganizationBaseCurrency(organizationId),
+            )
+        currencyService.getCurrency(currencyCode)
+
         val warehouse = warehouseService.getWarehouse(request.warehouseId, organizationId)
         if (!warehouse.isActive) {
             throw BusinessRuleException("Cannot create a purchase order for an inactive warehouse")
@@ -78,7 +92,7 @@ class PurchaseOrderService(
                     productId = product.id,
                     productSku = product.sku,
                     productName = product.name,
-                    accountId = lineReq.accountId ?: vendor.defaultExpenseAccountId,
+                    accountId = resolveLinePurchaseAccount(lineReq.accountId, product, vendor, organizationId),
                     costCenterId = lineReq.costCenterId,
                     quantity = quantity,
                     unitCost = unitCost,
@@ -102,6 +116,7 @@ class PurchaseOrderService(
                 lines = lines,
                 totalAmount = total,
                 createdBy = createdBy,
+                currencyCode = currencyCode,
             ).also { purchaseOrder ->
                 purchaseOrder.lines.forEach { it.purchaseOrder = purchaseOrder }
             }
@@ -150,15 +165,12 @@ class PurchaseOrderService(
         po.approvedBy = approvedBy
 
         // Encumber budget
-        val clearingAccountId =
-            accountRepository
-                .findByOrganizationIdAndCode(organizationId, "2150")
-                .map { it.id }
-                .orElseThrow { BusinessRuleException("Clearing account 2150 not found for encumbrance") }
+        val vendor = vendorService.getVendor(po.vendorId, organizationId)
+        val encumbranceAccountId = getEncumbranceAccountId(organizationId)
 
         val jeLines =
             po.lines.flatMap { line ->
-                val expenseAccount = line.accountId ?: billExpenseAccountId(po, organizationId)
+                val expenseAccount = resolveStoredLinePurchaseAccount(line, vendor, organizationId)
                 listOf(
                     com.aquinofroilan.tessera.domain.finance.dto.JournalEntryLineRequest(
                         accountId = expenseAccount,
@@ -167,7 +179,7 @@ class PurchaseOrderService(
                         description = "Encumbrance for PO-${po.poNumber} line ${line.lineNumber}",
                     ),
                     com.aquinofroilan.tessera.domain.finance.dto.JournalEntryLineRequest(
-                        accountId = clearingAccountId,
+                        accountId = encumbranceAccountId,
                         credit = line.lineTotal,
                         description = "Encumbrance reserve for PO-${po.poNumber} line ${line.lineNumber}",
                     ),
@@ -243,21 +255,18 @@ class PurchaseOrderService(
         po.receivedAt = LocalDateTime.now(ZoneOffset.UTC)
 
         // Reverse encumbrance for received amount
-        val clearingAccountId =
-            accountRepository
-                .findByOrganizationIdAndCode(organizationId, "2150")
-                .map { it.id }
-                .orElseThrow { BusinessRuleException("Clearing account 2150 not found for encumbrance") }
+        val vendor = vendorService.getVendor(po.vendorId, organizationId)
+        val encumbranceAccountId = getEncumbranceAccountId(organizationId)
 
         val jeLines =
             updatedLines
                 .mapNotNull { line ->
                     val qty = requested[line.id] ?: return@mapNotNull null
                     val encumbranceReliefAmount = qty.multiply(line.unitCost)
-                    val expenseAccount = line.accountId ?: billExpenseAccountId(po, organizationId)
+                    val expenseAccount = resolveStoredLinePurchaseAccount(line, vendor, organizationId)
                     listOf(
                         com.aquinofroilan.tessera.domain.finance.dto.JournalEntryLineRequest(
-                            accountId = clearingAccountId,
+                            accountId = encumbranceAccountId,
                             debit = encumbranceReliefAmount,
                             description = "Relieve encumbrance reserve for PO-${po.poNumber} line ${line.lineNumber}",
                         ),
@@ -314,7 +323,7 @@ class PurchaseOrderService(
             throw BusinessRuleException("Nothing left to bill on this purchase order")
         }
 
-        val expenseAccountId = billExpenseAccountId(po, organizationId)
+        val vendor = vendorService.getVendor(po.vendorId, organizationId)
         val billLines = mutableListOf<BillLineRequest>()
         val updatedLines =
             po.lines.map { line ->
@@ -331,7 +340,7 @@ class PurchaseOrderService(
                 validatePriceWithinTolerance(line, unitCost)
                 billLines.add(
                     BillLineRequest(
-                        accountId = expenseAccountId,
+                        accountId = resolveStoredLinePurchaseAccount(line, vendor, organizationId),
                         amount = qty.multiply(unitCost),
                         description = "${line.productSku} - ${line.productName}",
                     ),
@@ -347,6 +356,7 @@ class PurchaseOrderService(
                     date = today,
                     dueDate = today.plusDays(DEFAULT_BILL_TERM_DAYS),
                     referenceNumber = "PO-${po.poNumber}",
+                    currencyCode = po.currencyCode,
                     lines = billLines,
                 ),
                 organizationId,
@@ -412,19 +422,54 @@ class PurchaseOrderService(
         return vendorCost.subtract(poCost).abs().divide(poCost, 6, RoundingMode.HALF_UP)
     }
 
-    private fun billExpenseAccountId(
-        po: PurchaseOrder,
+    private fun resolveLinePurchaseAccount(
+        requestedAccountId: java.util.UUID?,
+        product: Product?,
+        vendor: Vendor,
         organizationId: java.util.UUID,
     ): java.util.UUID {
-        val clearing = accountRepository.findByOrganizationIdAndCode(organizationId, INVENTORY_CLEARING_CODE)
-        if (clearing.isPresent && clearing.get().isActive) {
-            return clearing.get().id
+        val accountId =
+            requestedAccountId ?: product?.defaultPurchaseAccountId ?: vendor.defaultExpenseAccountId
+                ?: throw BusinessRuleException(
+                    "Purchase account is required on the PO line, product, or vendor default",
+                )
+        val account =
+            accountRepository.findById(accountId).orElseThrow {
+                BusinessRuleException("Purchase account '$accountId' not found")
+            }
+        if (account.organizationId != organizationId) {
+            throw BusinessRuleException("Purchase account '$accountId' does not belong to this organization")
         }
-        val vendor = vendorService.getVendor(po.vendorId, organizationId)
-        return vendor.defaultExpenseAccountId
-            ?: throw BusinessRuleException(
-                "No inventory clearing account ($INVENTORY_CLEARING_CODE) configured and vendor has no default expense account",
-            )
+        if (!account.isActive) {
+            throw BusinessRuleException("Purchase account '${account.code}' is inactive")
+        }
+        if (account.type != AccountType.ASSET && account.type != AccountType.EXPENSE) {
+            throw BusinessRuleException("PO line account must be an asset or expense account")
+        }
+        return account.id
+    }
+
+    private fun resolveStoredLinePurchaseAccount(
+        line: PurchaseOrderLine,
+        vendor: Vendor,
+        organizationId: java.util.UUID,
+    ): java.util.UUID {
+        val product = if (line.accountId == null) productService.getProduct(line.productId, organizationId) else null
+        return resolveLinePurchaseAccount(line.accountId, product, vendor, organizationId)
+            .also { line.accountId = it }
+    }
+
+    private fun getEncumbranceAccountId(organizationId: java.util.UUID): java.util.UUID {
+        val account =
+            accountRepository
+                .findByOrganizationIdAndCode(organizationId, ENCUMBRANCE_ACCOUNT_CODE)
+                .orElseThrow {
+                    BusinessRuleException("Encumbrance account $ENCUMBRANCE_ACCOUNT_CODE not found")
+                }
+        if (!account.isActive || account.type != AccountType.LIABILITY) {
+            throw BusinessRuleException("Encumbrance account $ENCUMBRANCE_ACCOUNT_CODE must be an active liability account")
+        }
+        return account.id
     }
 
     private fun validatePriceWithinTolerance(
@@ -496,8 +541,15 @@ class PurchaseOrderService(
         throw IllegalStateException("Failed to generate unique PO number")
     }
 
+    private fun getOrganizationBaseCurrency(organizationId: java.util.UUID): String =
+        organizationRepository
+            .findById(organizationId)
+            .orElseThrow {
+                ResourceNotFoundException("Organization not found")
+            }.baseCurrency
+
     private companion object {
-        const val INVENTORY_CLEARING_CODE = "2150"
+        const val ENCUMBRANCE_ACCOUNT_CODE = "2160"
         const val DEFAULT_BILL_TERM_DAYS = 30L
         val PRICE_TOLERANCE: BigDecimal = BigDecimal("0.05")
     }

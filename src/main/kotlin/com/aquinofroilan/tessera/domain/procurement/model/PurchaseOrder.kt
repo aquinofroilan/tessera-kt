@@ -110,4 +110,6 @@ class PurchaseOrder(
     @LastModifiedDate
     @Column(name = "updated_at")
     var updatedAt: LocalDateTime? = null,
+    @Column(name = "currency_code", columnDefinition = "char(3)", nullable = false)
+    var currencyCode: String = "USD",
 )

@@ -10,6 +10,7 @@ import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.repository.VendorRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
+import jakarta.validation.Validation
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -67,7 +68,7 @@ class VendorServiceTest {
                 CreateVendorRequest(
                     name = "Acme Corp",
                     status = VendorStatus.BLOCKED,
-                    currencyCode = "eur",
+                    currencyCode = " eur ",
                     taxId = "TIN-123",
                     billingStreet = "1 Main Street",
                     billingCity = "Manila",
@@ -97,6 +98,19 @@ class VendorServiceTest {
         assertThat(result.bankIban).isEqualTo("PH123456789")
         assertThat(result.bankSwiftBic).isEqualTo("EXAMPLEXXX")
         verify(currencyService).getCurrency("EUR")
+    }
+
+    @Test
+    fun `vendor currency validation accepts surrounding whitespace for normalization`() {
+        val validatorFactory = Validation.buildDefaultValidatorFactory()
+        val violations =
+            try {
+                validatorFactory.validator.validate(CreateVendorRequest(name = "Acme Corp", currencyCode = " eur "))
+            } finally {
+                validatorFactory.close()
+            }
+
+        assertThat(violations).isEmpty()
     }
 
     @Test

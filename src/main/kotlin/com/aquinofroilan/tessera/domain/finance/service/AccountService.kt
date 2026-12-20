@@ -294,45 +294,56 @@ class AccountService(
                     organizationId = organizationId,
                     isSystemAccount = true,
                 ),
-            )
-        if (accountRepository.existsByOrganizationIdAndCode(organizationId, "1000")) {
-            seedMissingTaxAccounts(organizationId)
-            return
-        }
-        accountRepository.saveAll(defaults)
-        log.info("Seeded {} default accounts for org: {}", defaults.size, organizationId)
-    }
-
-    private fun seedMissingTaxAccounts(organizationId: java.util.UUID) {
-        val missing = mutableListOf<Account>()
-
-        if (!accountRepository.existsByOrganizationIdAndCode(organizationId, "2300")) {
-            missing.add(
                 Account(
-                    code = "2300",
-                    name = "Sales Tax Payable",
-                    type = AccountType.LIABILITY,
-                    organizationId = organizationId,
-                    isSystemAccount = true,
-                ),
-            )
-        }
-
-        if (!accountRepository.existsByOrganizationIdAndCode(organizationId, "2310")) {
-            missing.add(
-                Account(
-                    code = "2310",
-                    name = "Tax Input Credits",
+                    code = "1010",
+                    name = "Cash on Hand / Cash in Bank",
                     type = AccountType.ASSET,
                     organizationId = organizationId,
                     isSystemAccount = true,
                 ),
+                Account(
+                    code = "1400",
+                    name = "Input VAT / Tax Receivable",
+                    type = AccountType.ASSET,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
+                Account(
+                    code = "2150",
+                    name = "Inventory Received Not Invoiced (GR/IR)",
+                    type = AccountType.LIABILITY,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
+                Account(
+                    code = "2160",
+                    name = "Purchase Order Encumbrances",
+                    type = AccountType.LIABILITY,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
+                Account(
+                    code = "6000",
+                    name = "General & Operating Expenses",
+                    type = AccountType.EXPENSE,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
+                Account(
+                    code = "6100",
+                    name = "Equipment & Maintenance Expense",
+                    type = AccountType.EXPENSE,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
             )
-        }
-
+        val missing =
+            defaults.filterNot { account ->
+                accountRepository.existsByOrganizationIdAndCode(organizationId, account.code)
+            }
         if (missing.isNotEmpty()) {
             accountRepository.saveAll(missing)
-            log.info("Seeded missing tax accounts for existing org: {}", organizationId)
+            log.info("Seeded {} missing default accounts for org: {}", missing.size, organizationId)
         }
     }
 }

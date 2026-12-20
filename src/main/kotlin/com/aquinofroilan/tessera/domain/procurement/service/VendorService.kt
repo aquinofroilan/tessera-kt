@@ -8,6 +8,7 @@ import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.repository.VendorRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
+import com.aquinofroilan.tessera.util.CurrencyCodeNormalizer
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -139,5 +140,7 @@ class VendorService(
     }
 
     private fun validateCurrencyCode(currencyCode: String?): String? =
-        currencyCode?.trim()?.uppercase()?.also { currencyService.getCurrency(it) }
+        currencyCode
+            ?.let(CurrencyCodeNormalizer::normalize)
+            ?.also { currencyService.getCurrency(it) }
 }
