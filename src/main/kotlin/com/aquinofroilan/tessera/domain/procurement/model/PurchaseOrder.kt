@@ -9,6 +9,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.FetchType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
+import jakarta.persistence.ManyToOne
 import jakarta.persistence.OneToMany
 import jakarta.persistence.OrderBy
 import jakarta.persistence.Table
@@ -57,7 +58,11 @@ class PurchaseOrderLine(
     @Column(name = "billed_quantity")
     var billedQuantity: BigDecimal = BigDecimal.ZERO,
     var description: String? = null,
-)
+) {
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "purchase_order_id", nullable = false)
+    lateinit var purchaseOrder: PurchaseOrder
+}
 
 @Entity
 @Table(name = "purchase_orders")
@@ -84,8 +89,7 @@ class PurchaseOrder(
     var organizationId: java.util.UUID,
     @Enumerated(EnumType.STRING)
     var status: PurchaseOrderStatus = PurchaseOrderStatus.DRAFT,
-    @OneToMany(cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.EAGER)
-    @JoinColumn(name = "purchase_order_id")
+    @OneToMany(mappedBy = "purchaseOrder", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.EAGER)
     @OrderBy("lineNumber ASC")
     var lines: List<PurchaseOrderLine>,
     @Column(name = "total_amount")

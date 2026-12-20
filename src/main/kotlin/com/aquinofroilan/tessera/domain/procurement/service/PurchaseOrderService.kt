@@ -20,6 +20,7 @@ import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequ
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrder
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderLine
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.repository.PurchaseOrderRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
@@ -50,7 +51,7 @@ class PurchaseOrderService(
         createdBy: java.util.UUID,
     ): PurchaseOrder {
         val vendor = vendorService.getVendor(request.vendorId, organizationId)
-        if (!vendor.isActive) {
+        if (vendor.status != VendorStatus.ACTIVE) {
             throw BusinessRuleException("Cannot create a purchase order for an inactive vendor")
         }
         val warehouse = warehouseService.getWarehouse(request.warehouseId, organizationId)
@@ -101,7 +102,9 @@ class PurchaseOrderService(
                 lines = lines,
                 totalAmount = total,
                 createdBy = createdBy,
-            )
+            ).also { purchaseOrder ->
+                purchaseOrder.lines.forEach { it.purchaseOrder = purchaseOrder }
+            }
         }
     }
 

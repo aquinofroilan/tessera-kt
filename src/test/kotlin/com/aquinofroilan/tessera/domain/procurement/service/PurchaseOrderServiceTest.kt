@@ -24,6 +24,7 @@ import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequ
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrder
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.repository.PurchaseOrderRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import org.assertj.core.api.Assertions.assertThat
@@ -150,6 +151,7 @@ class PurchaseOrderServiceTest {
         assertThat(po.lines.first().lineTotal).isEqualByComparingTo("50")
         assertThat(po.totalAmount).isEqualByComparingTo("50")
         assertThat(po.lines.first().productSku).isEqualTo("SKU-1")
+        assertThat(po.lines.first().purchaseOrder).isSameAs(po)
     }
 
     @Test
@@ -160,7 +162,7 @@ class PurchaseOrderServiceTest {
                     id = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
                     name = "Acme",
                     organizationId = orgId,
-                    isActive = false,
+                    status = VendorStatus.INACTIVE,
                 ),
             )
 

@@ -1,8 +1,12 @@
 package com.aquinofroilan.tessera.domain.procurement.service
 
+import com.aquinofroilan.tessera.domain.finance.model.Currency
+import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.procurement.dto.CreateVendorRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.UpdateVendorRequest
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
+import com.aquinofroilan.tessera.domain.procurement.model.VendorPaymentMethod
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.repository.VendorRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
@@ -20,13 +24,15 @@ import java.util.Optional
 class VendorServiceTest {
     private lateinit var vendorService: VendorService
     private lateinit var vendorRepository: VendorRepository
+    private lateinit var currencyService: CurrencyService
 
     private val orgId = java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d")
 
     @BeforeEach
     fun setup() {
         vendorRepository = mock(VendorRepository::class.java)
-        vendorService = VendorService(vendorRepository)
+        currencyService = mock(CurrencyService::class.java)
+        vendorService = VendorService(vendorRepository, currencyService)
     }
 
     @Test
@@ -48,7 +54,49 @@ class VendorServiceTest {
         assertThat(result.contactEmail).isEqualTo("john@acme.com")
         assertThat(result.paymentTermDays).isEqualTo(45)
         assertThat(result.organizationId).isEqualTo(orgId)
-        assertThat(result.isActive).isTrue()
+        assertThat(result.status).isEqualTo(VendorStatus.ACTIVE)
+    }
+
+    @Test
+    fun `create should validate currency and save vendor management fields`() {
+        `when`(vendorRepository.save(any<Vendor>())).thenAnswer { it.arguments[0] }
+        `when`(currencyService.getCurrency("EUR")).thenReturn(Currency("EUR", "Euro", "EUR", 2))
+
+        val result =
+            vendorService.createVendor(
+                CreateVendorRequest(
+                    name = "Acme Corp",
+                    status = VendorStatus.BLOCKED,
+                    currencyCode = "eur",
+                    taxId = "TIN-123",
+                    billingStreet = "1 Main Street",
+                    billingCity = "Manila",
+                    billingCountry = "Philippines",
+                    billingPostalCode = "1000",
+                    paymentMethod = VendorPaymentMethod.BANK_TRANSFER,
+                    bankName = "Example Bank",
+                    bankAccountName = "Acme Corp",
+                    bankAccountNumber = "123456789",
+                    bankIban = "PH123456789",
+                    bankSwiftBic = "EXAMPLEXXX",
+                ),
+                orgId,
+            )
+
+        assertThat(result.status).isEqualTo(VendorStatus.BLOCKED)
+        assertThat(result.currencyCode).isEqualTo("EUR")
+        assertThat(result.taxId).isEqualTo("TIN-123")
+        assertThat(result.billingStreet).isEqualTo("1 Main Street")
+        assertThat(result.billingCity).isEqualTo("Manila")
+        assertThat(result.billingCountry).isEqualTo("Philippines")
+        assertThat(result.billingPostalCode).isEqualTo("1000")
+        assertThat(result.paymentMethod).isEqualTo(VendorPaymentMethod.BANK_TRANSFER)
+        assertThat(result.bankName).isEqualTo("Example Bank")
+        assertThat(result.bankAccountName).isEqualTo("Acme Corp")
+        assertThat(result.bankAccountNumber).isEqualTo("123456789")
+        assertThat(result.bankIban).isEqualTo("PH123456789")
+        assertThat(result.bankSwiftBic).isEqualTo("EXAMPLEXXX")
+        verify(currencyService).getCurrency("EUR")
     }
 
     @Test
@@ -75,7 +123,7 @@ class VendorServiceTest {
     @Test
     fun `list should return active vendors`() {
         val vendors = listOf(createVendor(), createVendor(id = java.util.UUID.ofEpochMillis(System.currentTimeMillis())))
-        `when`(vendorRepository.findByOrganizationIdAndIsActive(orgId, true)).thenReturn(vendors)
+        `when`(vendorRepository.findByOrganizationIdAndStatus(orgId, VendorStatus.ACTIVE)).thenReturn(vendors)
 
         val result = vendorService.listVendors(orgId)
         assertThat(result).hasSize(2)
@@ -95,8 +143,24 @@ class VendorServiceTest {
     }
 
     @Test
+    fun `update status can reactivate an inactive vendor`() {
+        val vendor = createVendor(status = VendorStatus.INACTIVE)
+        `when`(vendorRepository.findById(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"))).thenReturn(Optional.of(vendor))
+        `when`(vendorRepository.save(any<Vendor>())).thenAnswer { it.arguments[0] }
+
+        val result =
+            vendorService.updateVendor(
+                java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
+                UpdateVendorRequest(status = VendorStatus.ACTIVE),
+                orgId,
+            )
+
+        assertThat(result.status).isEqualTo(VendorStatus.ACTIVE)
+    }
+
+    @Test
     fun `update should reject inactive vendor`() {
-        val vendor = createVendor(isActive = false)
+        val vendor = createVendor(status = VendorStatus.INACTIVE)
         `when`(vendorRepository.findById(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"))).thenReturn(Optional.of(vendor))
 
         val exception =
@@ -118,15 +182,15 @@ class VendorServiceTest {
 
         val result = vendorService.deleteVendor(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"), orgId)
 
-        assertThat(result.isActive).isFalse()
+        assertThat(result.status).isEqualTo(VendorStatus.INACTIVE)
         val captor = argumentCaptor<Vendor>()
         verify(vendorRepository).save(captor.capture())
-        assertThat(captor.firstValue.isActive).isFalse()
+        assertThat(captor.firstValue.status).isEqualTo(VendorStatus.INACTIVE)
     }
 
     @Test
     fun `delete should reject already inactive vendor`() {
-        val vendor = createVendor(isActive = false)
+        val vendor = createVendor(status = VendorStatus.INACTIVE)
         `when`(vendorRepository.findById(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"))).thenReturn(Optional.of(vendor))
 
         val exception =
@@ -140,7 +204,7 @@ class VendorServiceTest {
         id: java.util.UUID = java.util.UUID.ofEpochMillis(System.currentTimeMillis()),
         name: String = "Acme Corp",
         orgId: java.util.UUID = this.orgId,
-        isActive: Boolean = true,
+        status: VendorStatus = VendorStatus.ACTIVE,
     ) = Vendor(
         id = id,
         name = name,
@@ -148,6 +212,6 @@ class VendorServiceTest {
         contactEmail = "john@acme.com",
         paymentTermDays = 30,
         organizationId = orgId,
-        isActive = isActive,
+        status = status,
     )
 }

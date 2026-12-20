@@ -1,8 +1,10 @@
 package com.aquinofroilan.tessera.domain.procurement.service
 
+import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.procurement.dto.CreateVendorRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.UpdateVendorRequest
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.repository.VendorRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
@@ -13,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class VendorService(
     private val vendorRepository: VendorRepository,
+    private val currencyService: CurrencyService,
 ) {
     @Transactional
     fun createVendor(
@@ -28,6 +31,19 @@ class VendorService(
                 paymentTermDays = request.paymentTermDays,
                 defaultExpenseAccountId = request.defaultExpenseAccountId,
                 organizationId = organizationId,
+                status = request.status,
+                currencyCode = validateCurrencyCode(request.currencyCode),
+                taxId = request.taxId,
+                billingStreet = request.billingStreet,
+                billingCity = request.billingCity,
+                billingCountry = request.billingCountry,
+                billingPostalCode = request.billingPostalCode,
+                paymentMethod = request.paymentMethod,
+                bankName = request.bankName,
+                bankAccountName = request.bankAccountName,
+                bankAccountNumber = request.bankAccountNumber,
+                bankIban = request.bankIban,
+                bankSwiftBic = request.bankSwiftBic,
             )
 
         return try {
@@ -54,7 +70,8 @@ class VendorService(
         return vendor
     }
 
-    fun listVendors(organizationId: java.util.UUID): List<Vendor> = vendorRepository.findByOrganizationIdAndIsActive(organizationId, true)
+    fun listVendors(organizationId: java.util.UUID): List<Vendor> =
+        vendorRepository.findByOrganizationIdAndStatus(organizationId, VendorStatus.ACTIVE)
 
     @Transactional
     fun updateVendor(
@@ -64,8 +81,11 @@ class VendorService(
     ): Vendor {
         val vendor = getVendor(vendorId, organizationId)
 
-        if (!vendor.isActive) {
+        if (vendor.status == VendorStatus.INACTIVE && request.status == null) {
             throw BusinessRuleException("Cannot update inactive vendor")
+        }
+        if (vendor.status == VendorStatus.BLOCKED && request.status == null) {
+            throw BusinessRuleException("Cannot update blocked vendor")
         }
 
         if (request.name != null && request.name.isBlank()) {
@@ -79,6 +99,19 @@ class VendorService(
             contactPhone = request.contactPhone ?: vendor.contactPhone
             paymentTermDays = request.paymentTermDays ?: vendor.paymentTermDays
             defaultExpenseAccountId = request.defaultExpenseAccountId ?: vendor.defaultExpenseAccountId
+            status = request.status ?: vendor.status
+            currencyCode = validateCurrencyCode(request.currencyCode) ?: vendor.currencyCode
+            taxId = request.taxId ?: vendor.taxId
+            billingStreet = request.billingStreet ?: vendor.billingStreet
+            billingCity = request.billingCity ?: vendor.billingCity
+            billingCountry = request.billingCountry ?: vendor.billingCountry
+            billingPostalCode = request.billingPostalCode ?: vendor.billingPostalCode
+            paymentMethod = request.paymentMethod ?: vendor.paymentMethod
+            bankName = request.bankName ?: vendor.bankName
+            bankAccountName = request.bankAccountName ?: vendor.bankAccountName
+            bankAccountNumber = request.bankAccountNumber ?: vendor.bankAccountNumber
+            bankIban = request.bankIban ?: vendor.bankIban
+            bankSwiftBic = request.bankSwiftBic ?: vendor.bankSwiftBic
         }
         return try {
             vendorRepository.save(vendor)
@@ -97,11 +130,14 @@ class VendorService(
     ): Vendor {
         val vendor = getVendor(vendorId, organizationId)
 
-        if (!vendor.isActive) {
+        if (vendor.status == VendorStatus.INACTIVE) {
             throw BusinessRuleException("Vendor is already inactive")
         }
 
-        vendor.isActive = false
+        vendor.status = VendorStatus.INACTIVE
         return vendorRepository.save(vendor)
     }
+
+    private fun validateCurrencyCode(currencyCode: String?): String? =
+        currencyCode?.trim()?.uppercase()?.also { currencyService.getCurrency(it) }
 }
