@@ -1,5 +1,7 @@
 package com.aquinofroilan.tessera.domain.procurement.service
 
+import com.aquinofroilan.tessera.domain.finance.model.AccountType
+import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.procurement.dto.CreateVendorRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.UpdateVendorRequest
@@ -17,12 +19,14 @@ import org.springframework.transaction.annotation.Transactional
 class VendorService(
     private val vendorRepository: VendorRepository,
     private val currencyService: CurrencyService,
+    private val accountRepository: AccountRepository,
 ) {
     @Transactional
     fun createVendor(
         request: CreateVendorRequest,
         organizationId: java.util.UUID,
     ): Vendor {
+        request.defaultExpenseAccountId?.let { validateDefaultExpenseAccount(it, organizationId) }
         val vendor =
             Vendor(
                 name = request.name,
@@ -92,6 +96,7 @@ class VendorService(
         if (request.name != null && request.name.isBlank()) {
             throw BusinessRuleException("Vendor name cannot be blank")
         }
+        request.defaultExpenseAccountId?.let { validateDefaultExpenseAccount(it, organizationId) }
 
         vendor.apply {
             name = request.name ?: vendor.name
@@ -143,4 +148,23 @@ class VendorService(
         currencyCode
             ?.let(CurrencyCodeNormalizer::normalize)
             ?.also { currencyService.getCurrency(it) }
+
+    private fun validateDefaultExpenseAccount(
+        accountId: java.util.UUID,
+        organizationId: java.util.UUID,
+    ) {
+        val account =
+            accountRepository.findById(accountId).orElseThrow {
+                ResourceNotFoundException("Default expense account not found")
+            }
+        if (account.organizationId != organizationId) {
+            throw ResourceNotFoundException("Default expense account not found")
+        }
+        if (!account.isActive) {
+            throw BusinessRuleException("Default expense account '${account.code}' is inactive")
+        }
+        if (account.type != AccountType.ASSET && account.type != AccountType.EXPENSE) {
+            throw BusinessRuleException("Default expense account must be an asset or expense account")
+        }
+    }
 }
