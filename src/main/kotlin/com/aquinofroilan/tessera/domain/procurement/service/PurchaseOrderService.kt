@@ -17,10 +17,12 @@ import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepo
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchLineResult
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchResult
+import com.aquinofroilan.tessera.domain.procurement.dto.CreatePurchaseOrderLineRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.CreatePurchaseOrderRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.GenerateBillRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.MatchStatus
 import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequest
+import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderRequest
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrder
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderLine
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
@@ -74,32 +76,12 @@ class PurchaseOrderService(
         }
 
         val lines =
-            request.lines.mapIndexed { index, lineReq ->
-                val quantity = lineReq.quantity ?: throw BusinessRuleException("Quantity is required")
-                val unitCost = lineReq.unitCost ?: throw BusinessRuleException("Unit cost is required")
-                if (quantity.signum() <= 0) {
-                    throw BusinessRuleException("Line quantity must be positive")
-                }
-                if (unitCost.signum() < 0) {
-                    throw BusinessRuleException("Line unit cost must not be negative")
-                }
-                val product = productService.getProduct(lineReq.productId, organizationId)
-                if (!product.isActive) {
-                    throw BusinessRuleException("Product '${product.sku}' is inactive")
-                }
-                PurchaseOrderLine(
-                    lineNumber = index + 1,
-                    productId = product.id,
-                    productSku = product.sku,
-                    productName = product.name,
-                    accountId = resolveLinePurchaseAccount(lineReq.accountId, product, vendor, organizationId),
-                    costCenterId = lineReq.costCenterId,
-                    quantity = quantity,
-                    unitCost = unitCost,
-                    lineTotal = quantity.multiply(unitCost),
-                    description = lineReq.description,
-                )
-            }
+            buildPurchaseOrderLines(
+                request.lines,
+                List(request.lines.size) { null },
+                vendor,
+                organizationId,
+            )
 
         val total = lines.fold(BigDecimal.ZERO) { sum, line -> sum.add(line.lineTotal) }
 
@@ -135,6 +117,74 @@ class PurchaseOrderService(
             throw ResourceNotFoundException("Purchase order not found")
         }
         return po
+    }
+
+    @Transactional
+    fun updatePurchaseOrder(
+        id: java.util.UUID,
+        request: UpdatePurchaseOrderRequest,
+        organizationId: java.util.UUID,
+    ): PurchaseOrder {
+        val po = getPurchaseOrder(id, organizationId)
+        if (po.status != PurchaseOrderStatus.DRAFT) {
+            throw BusinessRuleException("Only draft purchase orders can be updated")
+        }
+
+        val vendor = vendorService.getVendor(request.vendorId, organizationId)
+        if (vendor.status != VendorStatus.ACTIVE) {
+            throw BusinessRuleException("Cannot update a purchase order with an inactive vendor")
+        }
+        val warehouse = warehouseService.getWarehouse(request.warehouseId, organizationId)
+        if (!warehouse.isActive) {
+            throw BusinessRuleException("Cannot update a purchase order with an inactive warehouse")
+        }
+        val currencyCode =
+            CurrencyCodeNormalizer.normalize(
+                request.currencyCode ?: vendor.currencyCode ?: getOrganizationBaseCurrency(organizationId),
+            )
+        currencyService.getCurrency(currencyCode)
+
+        val requestedLineIds = request.lines.map { it.id }
+        if (requestedLineIds.filterNotNull().toSet().size != requestedLineIds.count { it != null }) {
+            throw BusinessRuleException("Purchase order line IDs must be unique")
+        }
+        val existingLines = po.lines.associateBy { it.id }
+        val unknownLineIds = requestedLineIds.filterNotNull() - existingLines.keys
+        if (unknownLineIds.isNotEmpty()) {
+            throw BusinessRuleException("Purchase order line does not belong to this purchase order")
+        }
+        val lines =
+            buildPurchaseOrderLines(
+                request.lines.map { line ->
+                    CreatePurchaseOrderLineRequest(
+                        productId = line.productId,
+                        accountId = line.accountId,
+                        costCenterId = line.costCenterId,
+                        quantity = line.quantity,
+                        unitCost = line.unitCost,
+                        description = line.description,
+                    )
+                },
+                requestedLineIds,
+                vendor,
+                organizationId,
+                existingLines,
+            )
+
+        po.apply {
+            vendorId = vendor.id
+            vendorName = vendor.name
+            warehouseId = warehouse.id
+            orderDate = request.orderDate
+            expectedDate = request.expectedDate
+            referenceNumber = request.referenceNumber
+            this.currencyCode = currencyCode
+            totalAmount = lines.fold(BigDecimal.ZERO) { sum, line -> sum.add(line.lineTotal) }
+            this.lines.clear()
+            this.lines.addAll(lines)
+            lines.forEach { it.purchaseOrder = this }
+        }
+        return purchaseOrderRepository.save(po)
     }
 
     fun listPurchaseOrders(
@@ -250,7 +300,8 @@ class PurchaseOrderService(
             }
 
         val allReceived = updatedLines.all { it.receivedQuantity >= it.quantity }
-        po.lines = updatedLines
+        po.lines.clear()
+        po.lines.addAll(updatedLines)
         po.status = if (allReceived) PurchaseOrderStatus.RECEIVED else PurchaseOrderStatus.PARTIALLY_RECEIVED
         po.receivedAt = LocalDateTime.now(ZoneOffset.UTC)
 
@@ -362,7 +413,8 @@ class PurchaseOrderService(
                 organizationId,
                 createdBy,
             )
-        po.lines = updatedLines
+        po.lines.clear()
+        po.lines.addAll(updatedLines)
         purchaseOrderRepository.save(po)
         return bill
     }
@@ -421,6 +473,51 @@ class PurchaseOrderService(
         if (poCost.signum() <= 0) return BigDecimal.ZERO
         return vendorCost.subtract(poCost).abs().divide(poCost, 6, RoundingMode.HALF_UP)
     }
+
+    private fun buildPurchaseOrderLines(
+        requests: List<CreatePurchaseOrderLineRequest>,
+        lineIds: List<java.util.UUID?>,
+        vendor: Vendor,
+        organizationId: java.util.UUID,
+        existingLines: Map<java.util.UUID, PurchaseOrderLine> = emptyMap(),
+    ): MutableList<PurchaseOrderLine> =
+        requests
+            .mapIndexed { index, lineRequest ->
+                val quantity = lineRequest.quantity ?: throw BusinessRuleException("Quantity is required")
+                val unitCost = lineRequest.unitCost ?: throw BusinessRuleException("Unit cost is required")
+                if (quantity.signum() <= 0) {
+                    throw BusinessRuleException("Line quantity must be positive")
+                }
+                if (unitCost.signum() < 0) {
+                    throw BusinessRuleException("Line unit cost must not be negative")
+                }
+                val product = productService.getProduct(lineRequest.productId, organizationId)
+                if (!product.isActive) {
+                    throw BusinessRuleException("Product '${product.sku}' is inactive")
+                }
+                val line =
+                    lineIds[index]?.let(existingLines::get)
+                        ?: PurchaseOrderLine(
+                            productId = product.id,
+                            productSku = product.sku,
+                            productName = product.name,
+                            quantity = quantity,
+                            unitCost = unitCost,
+                            lineTotal = quantity.multiply(unitCost),
+                        )
+                line.apply {
+                    lineNumber = index + 1
+                    productId = product.id
+                    productSku = product.sku
+                    productName = product.name
+                    accountId = resolveLinePurchaseAccount(lineRequest.accountId, product, vendor, organizationId)
+                    costCenterId = lineRequest.costCenterId
+                    this.quantity = quantity
+                    this.unitCost = unitCost
+                    lineTotal = quantity.multiply(unitCost)
+                    description = lineRequest.description
+                }
+            }.toMutableList()
 
     private fun resolveLinePurchaseAccount(
         requestedAccountId: java.util.UUID?,
@@ -516,7 +613,9 @@ class PurchaseOrderService(
             stockMovementService.reverseByReference("PO-${po.poNumber}", organizationId, userId)
         }
 
-        po.lines = if (received) po.lines.map { it.apply { receivedQuantity = BigDecimal.ZERO } } else po.lines
+        if (received) {
+            po.lines.forEach { it.receivedQuantity = BigDecimal.ZERO }
+        }
         po.status = PurchaseOrderStatus.CANCELLED
         po.cancelledAt = LocalDateTime.now(ZoneOffset.UTC)
         return purchaseOrderRepository.save(po)

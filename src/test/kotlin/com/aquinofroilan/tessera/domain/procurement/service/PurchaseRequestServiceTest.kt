@@ -215,7 +215,7 @@ class PurchaseRequestServiceTest {
                 warehouseId = java.util.UUID.fromString("c91d2c12-b2b4-3634-a3bb-d0ff561af4ff"),
                 orderDate = LocalDate.of(2026, 5, 1),
                 organizationId = orgId,
-                lines = emptyList(),
+                lines = mutableListOf(),
                 totalAmount = BigDecimal("15"),
                 createdBy = userId,
             )
@@ -297,7 +297,7 @@ class PurchaseRequestServiceTest {
                 warehouseId = java.util.UUID.fromString("c91d2c12-b2b4-3634-a3bb-d0ff561af4ff"),
                 orderDate = LocalDate.of(2026, 5, 1),
                 organizationId = orgId,
-                lines = emptyList(),
+                lines = mutableListOf(),
                 totalAmount = req.lines[0].unitCost!!.multiply(req.lines[0].quantity),
                 createdBy = userId,
             )

@@ -26,6 +26,8 @@ import com.aquinofroilan.tessera.domain.procurement.dto.MatchStatus
 import com.aquinofroilan.tessera.domain.procurement.dto.PurchaseOrderResponse
 import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderLine
 import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequest
+import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderLineRequest
+import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderRequest
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrder
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
@@ -185,6 +187,24 @@ class PurchaseOrderServiceTest {
         currencyCode = currencyCode,
     )
 
+    private fun updateRequest(
+        po: PurchaseOrder,
+        lineId: java.util.UUID? = po.lines.first().id,
+    ) = UpdatePurchaseOrderRequest(
+        vendorId = po.vendorId,
+        warehouseId = po.warehouseId,
+        orderDate = po.orderDate,
+        lines =
+            listOf(
+                UpdatePurchaseOrderLineRequest(
+                    id = lineId,
+                    productId = po.lines.first().productId,
+                    quantity = BigDecimal("10"),
+                    unitCost = BigDecimal("5"),
+                ),
+            ),
+    )
+
     @Test
     fun `create computes line totals and order total and starts in DRAFT`() {
         val po = service.createPurchaseOrder(createRequest(), orgId, userId)
@@ -199,6 +219,89 @@ class PurchaseOrderServiceTest {
         assertThat(po.lines.first().accountId).isEqualTo(productAccountId)
         assertThat(po.currencyCode).isEqualTo("PHP")
         assertThat(PurchaseOrderResponse.from(po).currencyCode).isEqualTo("PHP")
+    }
+
+    @Test
+    fun `update replaces draft order details and lines while preserving supplied line IDs`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        val existingLineId = po.lines.first().id
+        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+
+        val updated =
+            service.updatePurchaseOrder(
+                po.id,
+                UpdatePurchaseOrderRequest(
+                    vendorId = po.vendorId,
+                    warehouseId = po.warehouseId,
+                    orderDate = LocalDate.of(2026, 5, 2),
+                    expectedDate = LocalDate.of(2026, 5, 20),
+                    referenceNumber = "REQ-42",
+                    currencyCode = "EUR",
+                    lines =
+                        listOf(
+                            UpdatePurchaseOrderLineRequest(
+                                id = existingLineId,
+                                productId = po.lines.first().productId,
+                                accountId = lineOverrideAccountId,
+                                quantity = BigDecimal("4"),
+                                unitCost = BigDecimal("7"),
+                                description = "Updated line",
+                            ),
+                            UpdatePurchaseOrderLineRequest(
+                                productId = po.lines.first().productId,
+                                quantity = BigDecimal("2"),
+                                unitCost = BigDecimal("3"),
+                            ),
+                        ),
+                ),
+                orgId,
+            )
+
+        assertThat(updated.id).isEqualTo(po.id)
+        assertThat(updated.poNumber).isEqualTo(po.poNumber)
+        assertThat(updated.status).isEqualTo(PurchaseOrderStatus.DRAFT)
+        assertThat(updated.orderDate).isEqualTo(LocalDate.of(2026, 5, 2))
+        assertThat(updated.expectedDate).isEqualTo(LocalDate.of(2026, 5, 20))
+        assertThat(updated.referenceNumber).isEqualTo("REQ-42")
+        assertThat(updated.currencyCode).isEqualTo("EUR")
+        assertThat(updated.lines).hasSize(2)
+        assertThat(updated.lines.first().id).isEqualTo(existingLineId)
+        assertThat(updated.lines.first().accountId).isEqualTo(lineOverrideAccountId)
+        assertThat(updated.lines.first().lineTotal).isEqualByComparingTo("28")
+        assertThat(updated.lines.first().purchaseOrder).isSameAs(updated)
+        assertThat(updated.lines.last().lineNumber).isEqualTo(2)
+        assertThat(updated.totalAmount).isEqualByComparingTo("34")
+        verify(repository, times(2)).save(updated)
+    }
+
+    @Test
+    fun `update rejects a non-draft purchase order`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
+        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+
+        assertThatThrownBy {
+            service.updatePurchaseOrder(
+                po.id,
+                updateRequest(po),
+                orgId,
+            )
+        }.isInstanceOf(BusinessRuleException::class.java)
+            .hasMessageContaining("Only draft purchase orders")
+    }
+
+    @Test
+    fun `update rejects a line ID belonging to another purchase order`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+
+        assertThatThrownBy {
+            service.updatePurchaseOrder(
+                po.id,
+                updateRequest(po, lineId = java.util.UUID.randomUUID()),
+                orgId,
+            )
+        }.isInstanceOf(BusinessRuleException::class.java)
+            .hasMessageContaining("does not belong to this purchase order")
     }
 
     @Test
@@ -414,7 +517,7 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }
+                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
         whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
@@ -439,7 +542,7 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }
+                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
         val lineId = received.lines.first().id
@@ -464,7 +567,7 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }
+                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
         whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
@@ -483,13 +586,14 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines =
+                        val billedLines =
                             lines.map { line ->
                                 line.apply {
                                     receivedQuantity = quantity
                                     billedQuantity = quantity
                                 }
                             }
+                        lines = billedLines.toMutableList()
                     }
                 }
         whenever(repository.findById(billed.id)).thenReturn(Optional.of(billed))
@@ -507,7 +611,7 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }
+                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
         val lineId = received.lines.first().id

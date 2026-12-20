@@ -91,7 +91,7 @@ class PurchaseOrder(
     var status: PurchaseOrderStatus = PurchaseOrderStatus.DRAFT,
     @OneToMany(mappedBy = "purchaseOrder", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.EAGER)
     @OrderBy("lineNumber ASC")
-    var lines: List<PurchaseOrderLine>,
+    var lines: MutableList<PurchaseOrderLine>,
     @Column(name = "total_amount")
     var totalAmount: BigDecimal,
     @Column(name = "created_by", columnDefinition = "uuid")
