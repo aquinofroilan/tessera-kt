@@ -4,14 +4,21 @@ import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.model.Account
 import com.aquinofroilan.tessera.domain.finance.model.AccountType
 import com.aquinofroilan.tessera.domain.finance.model.Bill
+import com.aquinofroilan.tessera.domain.finance.model.Currency
 import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.service.BillService
+import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.inventory.model.Product
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovementType
 import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
 import com.aquinofroilan.tessera.domain.inventory.service.ProductService
 import com.aquinofroilan.tessera.domain.inventory.service.StockMovementService
 import com.aquinofroilan.tessera.domain.inventory.service.WarehouseService
+import com.aquinofroilan.tessera.domain.organization.model.AuditAction
+import com.aquinofroilan.tessera.domain.organization.model.AuditCategory
+import com.aquinofroilan.tessera.domain.organization.model.Organizations
+import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
+import com.aquinofroilan.tessera.domain.organization.service.OrganizationAuditService
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchLineRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.CreatePurchaseOrderLineRequest
@@ -19,11 +26,15 @@ import com.aquinofroilan.tessera.domain.procurement.dto.CreatePurchaseOrderReque
 import com.aquinofroilan.tessera.domain.procurement.dto.GenerateBillLine
 import com.aquinofroilan.tessera.domain.procurement.dto.GenerateBillRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.MatchStatus
+import com.aquinofroilan.tessera.domain.procurement.dto.PurchaseOrderResponse
 import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderLine
 import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequest
+import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderLineRequest
+import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderRequest
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrder
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.repository.PurchaseOrderRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import org.assertj.core.api.Assertions.assertThat
@@ -32,6 +43,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
@@ -52,11 +64,18 @@ class PurchaseOrderServiceTest {
     private lateinit var accountRepository: AccountRepository
     private lateinit var billService: BillService
     private lateinit var journalEntryService: com.aquinofroilan.tessera.domain.finance.service.JournalEntryService
+    private lateinit var organizationRepository: OrganizationRepository
+    private lateinit var currencyService: CurrencyService
+    private lateinit var auditService: OrganizationAuditService
 
     private lateinit var service: PurchaseOrderService
 
     private val orgId = java.util.UUID.fromString("e5628ca4-87a8-3e6f-8ae2-20213cc7ef92")
     private val userId = java.util.UUID.fromString("1db2395f-13ba-3d37-9d2b-f77d3eb3aa2e")
+    private val productAccountId = java.util.UUID.fromString("429ce644-cc77-4a46-8913-286f8ee8b7b1")
+    private val vendorDefaultAccountId = java.util.UUID.fromString("d0367730-a538-4592-9fd0-18e9d55f340f")
+    private val lineOverrideAccountId = java.util.UUID.fromString("e7364c73-f87c-4bd0-9e85-5df6a9c5e661")
+    private val encumbranceAccountId = java.util.UUID.fromString("6dcd8c02-7d54-4600-9423-e593f32ac101")
 
     @BeforeEach
     fun setup() {
@@ -68,14 +87,33 @@ class PurchaseOrderServiceTest {
         accountRepository = mock(AccountRepository::class.java)
         billService = mock(BillService::class.java)
         journalEntryService = mock(com.aquinofroilan.tessera.domain.finance.service.JournalEntryService::class.java)
+        organizationRepository = mock(OrganizationRepository::class.java)
+        currencyService = mock(CurrencyService::class.java)
+        auditService = mock(OrganizationAuditService::class.java)
+        listOf("EUR", "PHP", "USD").forEach { code ->
+            whenever(currencyService.getCurrency(code)).thenReturn(Currency(code, code, code, 2))
+        }
         whenever(repository.countByOrganizationId(orgId)).thenReturn(0L)
         whenever(repository.save(any<PurchaseOrder>())).thenAnswer { it.arguments[0] }
-        whenever(accountRepository.findByOrganizationIdAndCode(any(), any())).thenReturn(
+        whenever(accountRepository.findById(any())).thenAnswer { invocation ->
+            val id = invocation.getArgument<java.util.UUID>(0)
             Optional.of(
                 Account(
-                    code = "2150",
-                    name = "Inventory Clearing",
-                    type = com.aquinofroilan.tessera.domain.finance.model.AccountType.LIABILITY,
+                    id = id,
+                    code = "6000",
+                    name = "Operating Expenses",
+                    type = AccountType.EXPENSE,
+                    organizationId = orgId,
+                ),
+            )
+        }
+        whenever(accountRepository.findByOrganizationIdAndCode(orgId, "2160")).thenReturn(
+            Optional.of(
+                Account(
+                    id = encumbranceAccountId,
+                    code = "2160",
+                    name = "Purchase Order Encumbrances",
+                    type = AccountType.LIABILITY,
                     organizationId = orgId,
                 ),
             ),
@@ -92,7 +130,15 @@ class PurchaseOrderServiceTest {
         whenever(journalEntryService.createJournalEntry(any(), any(), any())).thenReturn(dummyJe)
         whenever(
             vendorService.getVendor(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"), orgId),
-        ).thenReturn(Vendor(id = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"), name = "Acme", organizationId = orgId))
+        ).thenReturn(
+            Vendor(
+                id = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
+                name = "Acme",
+                organizationId = orgId,
+                defaultExpenseAccountId = vendorDefaultAccountId,
+                currencyCode = "PHP",
+            ),
+        )
         whenever(warehouseService.getWarehouse(java.util.UUID.fromString("c91d2c12-b2b4-3634-a3bb-d0ff561af4ff"), orgId))
             .thenReturn(
                 Warehouse(
@@ -110,6 +156,7 @@ class PurchaseOrderServiceTest {
                 listPrice = BigDecimal("9"),
                 priceCurrency = "USD",
                 organizationId = orgId,
+                defaultPurchaseAccountId = productAccountId,
             ),
         )
         service =
@@ -122,23 +169,68 @@ class PurchaseOrderServiceTest {
                 accountRepository,
                 billService,
                 journalEntryService,
+                organizationRepository,
+                currencyService,
+                auditService,
             )
     }
 
-    private fun createRequest() =
-        CreatePurchaseOrderRequest(
-            vendorId = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
-            warehouseId = java.util.UUID.fromString("c91d2c12-b2b4-3634-a3bb-d0ff561af4ff"),
-            orderDate = LocalDate.of(2026, 5, 1),
-            lines =
-                listOf(
-                    CreatePurchaseOrderLineRequest(
-                        productId = java.util.UUID.fromString("c2cf5eda-4c7a-30a7-9e0b-be843869ca89"),
-                        quantity = BigDecimal("10"),
-                        unitCost = BigDecimal("5"),
-                    ),
+    private fun createRequest(
+        currencyCode: String? = null,
+        accountId: java.util.UUID? = null,
+    ) = CreatePurchaseOrderRequest(
+        vendorId = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
+        warehouseId = java.util.UUID.fromString("c91d2c12-b2b4-3634-a3bb-d0ff561af4ff"),
+        orderDate = LocalDate.of(2026, 5, 1),
+        lines =
+            listOf(
+                CreatePurchaseOrderLineRequest(
+                    productId = java.util.UUID.fromString("c2cf5eda-4c7a-30a7-9e0b-be843869ca89"),
+                    accountId = accountId,
+                    quantity = BigDecimal("10"),
+                    unitCost = BigDecimal("5"),
                 ),
+            ),
+        currencyCode = currencyCode,
+    )
+
+    private fun verifyPurchaseOrderAudit(
+        action: AuditAction,
+        purchaseOrder: PurchaseOrder,
+        actorId: java.util.UUID,
+    ) {
+        verify(auditService).logEvent(
+            organizationId = eq(orgId),
+            action = eq(action.name),
+            category = eq(AuditCategory.PROCUREMENT),
+            entityType = eq("PURCHASE_ORDER"),
+            entityId = eq(purchaseOrder.id.toString()),
+            oldValue = anyOrNull(),
+            newValue = anyOrNull(),
+            actorId = eq(actorId),
+            actorName = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
         )
+    }
+
+    private fun updateRequest(
+        po: PurchaseOrder,
+        lineId: java.util.UUID? = po.lines.first().id,
+    ) = UpdatePurchaseOrderRequest(
+        vendorId = po.vendorId,
+        warehouseId = po.warehouseId,
+        orderDate = po.orderDate,
+        lines =
+            listOf(
+                UpdatePurchaseOrderLineRequest(
+                    id = lineId,
+                    productId = po.lines.first().productId,
+                    quantity = BigDecimal("10"),
+                    unitCost = BigDecimal("5"),
+                ),
+            ),
+    )
 
     @Test
     fun `create computes line totals and order total and starts in DRAFT`() {
@@ -150,6 +242,225 @@ class PurchaseOrderServiceTest {
         assertThat(po.lines.first().lineTotal).isEqualByComparingTo("50")
         assertThat(po.totalAmount).isEqualByComparingTo("50")
         assertThat(po.lines.first().productSku).isEqualTo("SKU-1")
+        assertThat(po.lines.first().purchaseOrder).isSameAs(po)
+        assertThat(po.lines.first().accountId).isEqualTo(productAccountId)
+        assertThat(po.currencyCode).isEqualTo("PHP")
+        assertThat(PurchaseOrderResponse.from(po).currencyCode).isEqualTo("PHP")
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CREATED, po, userId)
+    }
+
+    @Test
+    fun `update replaces draft order details and lines while preserving supplied line IDs`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        val existingLineId = po.lines.first().id
+        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+
+        val updated =
+            service.updatePurchaseOrder(
+                po.id,
+                UpdatePurchaseOrderRequest(
+                    vendorId = po.vendorId,
+                    warehouseId = po.warehouseId,
+                    orderDate = LocalDate.of(2026, 5, 2),
+                    expectedDate = LocalDate.of(2026, 5, 20),
+                    referenceNumber = "REQ-42",
+                    currencyCode = "EUR",
+                    lines =
+                        listOf(
+                            UpdatePurchaseOrderLineRequest(
+                                id = existingLineId,
+                                productId = po.lines.first().productId,
+                                accountId = lineOverrideAccountId,
+                                quantity = BigDecimal("4"),
+                                unitCost = BigDecimal("7"),
+                                description = "Updated line",
+                            ),
+                            UpdatePurchaseOrderLineRequest(
+                                productId = po.lines.first().productId,
+                                quantity = BigDecimal("2"),
+                                unitCost = BigDecimal("3"),
+                            ),
+                        ),
+                ),
+                orgId,
+                userId,
+            )
+
+        assertThat(updated.id).isEqualTo(po.id)
+        assertThat(updated.poNumber).isEqualTo(po.poNumber)
+        assertThat(updated.status).isEqualTo(PurchaseOrderStatus.DRAFT)
+        assertThat(updated.orderDate).isEqualTo(LocalDate.of(2026, 5, 2))
+        assertThat(updated.expectedDate).isEqualTo(LocalDate.of(2026, 5, 20))
+        assertThat(updated.referenceNumber).isEqualTo("REQ-42")
+        assertThat(updated.currencyCode).isEqualTo("EUR")
+        assertThat(updated.lines).hasSize(2)
+        assertThat(updated.lines.first().id).isEqualTo(existingLineId)
+        assertThat(updated.lines.first().accountId).isEqualTo(lineOverrideAccountId)
+        assertThat(updated.lines.first().lineTotal).isEqualByComparingTo("28")
+        assertThat(updated.lines.first().purchaseOrder).isSameAs(updated)
+        assertThat(updated.lines.last().lineNumber).isEqualTo(2)
+        assertThat(updated.totalAmount).isEqualByComparingTo("34")
+        verify(repository, times(2)).save(updated)
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_UPDATED, updated, userId)
+    }
+
+    @Test
+    fun `update rejects a non-draft purchase order`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
+        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+
+        assertThatThrownBy {
+            service.updatePurchaseOrder(
+                po.id,
+                updateRequest(po),
+                orgId,
+                userId,
+            )
+        }.isInstanceOf(BusinessRuleException::class.java)
+            .hasMessageContaining("Only draft purchase orders")
+    }
+
+    @Test
+    fun `update rejects a line ID belonging to another purchase order`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+
+        assertThatThrownBy {
+            service.updatePurchaseOrder(
+                po.id,
+                updateRequest(po, lineId = java.util.UUID.randomUUID()),
+                orgId,
+                userId,
+            )
+        }.isInstanceOf(BusinessRuleException::class.java)
+            .hasMessageContaining("does not belong to this purchase order")
+    }
+
+    @Test
+    fun `PO line account override takes precedence over product and vendor defaults`() {
+        val po = service.createPurchaseOrder(createRequest(accountId = lineOverrideAccountId), orgId, userId)
+
+        assertThat(po.lines.first().accountId).isEqualTo(lineOverrideAccountId)
+    }
+
+    @Test
+    fun `PO line falls back to vendor account when product has no purchase account`() {
+        whenever(productService.getProduct(java.util.UUID.fromString("c2cf5eda-4c7a-30a7-9e0b-be843869ca89"), orgId))
+            .thenReturn(
+                Product(
+                    id = java.util.UUID.fromString("c2cf5eda-4c7a-30a7-9e0b-be843869ca89"),
+                    sku = "SKU-1",
+                    name = "Widget",
+                    listPrice = BigDecimal("9"),
+                    priceCurrency = "USD",
+                    organizationId = orgId,
+                ),
+            )
+
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+
+        assertThat(po.lines.first().accountId).isEqualTo(vendorDefaultAccountId)
+    }
+
+    @Test
+    fun `create rejects PO line without a valid expense or asset account`() {
+        whenever(vendorService.getVendor(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"), orgId))
+            .thenReturn(
+                Vendor(
+                    id = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
+                    name = "Acme",
+                    organizationId = orgId,
+                    currencyCode = "PHP",
+                ),
+            )
+        whenever(productService.getProduct(java.util.UUID.fromString("c2cf5eda-4c7a-30a7-9e0b-be843869ca89"), orgId))
+            .thenReturn(
+                Product(
+                    id = java.util.UUID.fromString("c2cf5eda-4c7a-30a7-9e0b-be843869ca89"),
+                    sku = "SKU-1",
+                    name = "Widget",
+                    listPrice = BigDecimal("9"),
+                    priceCurrency = "USD",
+                    organizationId = orgId,
+                ),
+            )
+
+        assertThatThrownBy { service.createPurchaseOrder(createRequest(), orgId, userId) }
+            .isInstanceOf(BusinessRuleException::class.java)
+            .hasMessageContaining("Purchase account is required")
+    }
+
+    @Test
+    fun `create rejects a PO line account that is not an asset or expense`() {
+        whenever(accountRepository.findById(lineOverrideAccountId)).thenReturn(
+            Optional.of(
+                Account(
+                    id = lineOverrideAccountId,
+                    code = "2160",
+                    name = "Purchase Order Encumbrances",
+                    type = AccountType.LIABILITY,
+                    organizationId = orgId,
+                ),
+            ),
+        )
+
+        assertThatThrownBy {
+            service.createPurchaseOrder(createRequest(accountId = lineOverrideAccountId), orgId, userId)
+        }.isInstanceOf(BusinessRuleException::class.java)
+            .hasMessageContaining("must be an asset or expense account")
+    }
+
+    @Test
+    fun `approval posts line account against purchase order encumbrances`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+
+        service.approvePurchaseOrder(po.id, orgId, userId)
+
+        val captor = argumentCaptor<com.aquinofroilan.tessera.domain.finance.dto.CreateJournalEntryRequest>()
+        verify(journalEntryService).createJournalEntry(captor.capture(), eq(orgId), eq(userId))
+        assertThat(captor.firstValue.lines).hasSize(2)
+        assertThat(captor.firstValue.lines[0].accountId).isEqualTo(productAccountId)
+        assertThat(captor.firstValue.lines[1].accountId).isEqualTo(encumbranceAccountId)
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_APPROVED, po, userId)
+    }
+
+    @Test
+    fun `create uses requested currency over vendor default`() {
+        val po = service.createPurchaseOrder(createRequest(currencyCode = " eur "), orgId, userId)
+
+        assertThat(po.currencyCode).isEqualTo("EUR")
+        verify(currencyService).getCurrency("EUR")
+    }
+
+    @Test
+    fun `create defaults currency to organization when vendor currency is missing`() {
+        whenever(vendorService.getVendor(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"), orgId))
+            .thenReturn(
+                Vendor(
+                    id = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
+                    name = "Acme",
+                    organizationId = orgId,
+                ),
+            )
+        whenever(organizationRepository.findById(orgId)).thenReturn(
+            Optional.of(
+                Organizations(
+                    uuid = orgId,
+                    orgSlug = "test-org",
+                    name = "Test Org",
+                    legalName = "Test Organization",
+                    tradeName = "Test Org",
+                    baseCurrency = "USD",
+                    fiscalYearStart = LocalDate.of(2026, 1, 1).atStartOfDay(),
+                    timezone = "UTC",
+                ),
+            ),
+        )
+
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+
+        assertThat(po.currencyCode).isEqualTo("USD")
     }
 
     @Test
@@ -160,7 +471,7 @@ class PurchaseOrderServiceTest {
                     id = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
                     name = "Acme",
                     organizationId = orgId,
-                    isActive = false,
+                    status = VendorStatus.INACTIVE,
                 ),
             )
 
@@ -176,6 +487,7 @@ class PurchaseOrderServiceTest {
         val received = service.receivePurchaseOrder(approved.id, null, orgId, userId)
 
         assertThat(received.status).isEqualTo(PurchaseOrderStatus.RECEIVED)
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_RECEIVED, received, userId)
         verify(stockMovementService, times(1)).createMovement(
             argThat {
                 type == StockMovementType.RECEIPT &&
@@ -232,29 +544,17 @@ class PurchaseOrderServiceTest {
     }
 
     @Test
-    fun `generateBill bills received quantity to the inventory clearing account`() {
+    fun `generateBill uses the account saved on each PO line`() {
         val received =
             service
                 .createPurchaseOrder(createRequest(), orgId, userId)
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }
+                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
         whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
-        whenever(accountRepository.findByOrganizationIdAndCode(orgId, "2150"))
-            .thenReturn(
-                Optional.of(
-                    Account(
-                        id = java.util.UUID.fromString("14f5b104-2bbd-3434-8b0c-088fd82a010a"),
-                        code = "2150",
-                        name = "Inventory Clearing",
-                        type = AccountType.LIABILITY,
-                        organizationId = orgId,
-                    ),
-                ),
-            )
         whenever(billService.createBill(any(), eq(orgId), any())).thenReturn(mock(Bill::class.java))
 
         service.generateBill(received.id, null, orgId, userId)
@@ -263,8 +563,21 @@ class PurchaseOrderServiceTest {
         verify(billService).createBill(captor.capture(), eq(orgId), any())
         val billReq = captor.firstValue
         assertThat(billReq.lines).hasSize(1)
-        assertThat(billReq.lines.first().accountId).isEqualTo(java.util.UUID.fromString("14f5b104-2bbd-3434-8b0c-088fd82a010a"))
+        assertThat(billReq.lines.first().accountId).isEqualTo(productAccountId)
         assertThat(billReq.lines.first().amount).isEqualByComparingTo("50")
+        assertThat(billReq.currencyCode).isEqualTo("PHP")
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_BILL_GENERATED, received, userId)
+    }
+
+    @Test
+    fun `close records purchase order audit event`() {
+        val received = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.RECEIVED }
+        whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
+
+        val closed = service.closePurchaseOrder(received.id, orgId, userId)
+
+        assertThat(closed.status).isEqualTo(PurchaseOrderStatus.CLOSED)
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CLOSED, closed, userId)
     }
 
     @Test
@@ -275,24 +588,11 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }
+                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
         val lineId = received.lines.first().id
         whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
-        whenever(accountRepository.findByOrganizationIdAndCode(orgId, "2150"))
-            .thenReturn(
-                Optional.of(
-                    Account(
-                        id = java.util.UUID.fromString("14f5b104-2bbd-3434-8b0c-088fd82a010a"),
-                        code = "2150",
-                        name = "Inventory Clearing",
-                        type = AccountType.LIABILITY,
-                        organizationId = orgId,
-                    ),
-                ),
-            )
-
         // PO cost is 5; billing at 10 is a 100% variance, well beyond the 5% tolerance.
         assertThatThrownBy {
             service.generateBill(
@@ -313,7 +613,7 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }
+                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
         whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
@@ -322,6 +622,7 @@ class PurchaseOrderServiceTest {
 
         assertThat(result.status).isEqualTo(PurchaseOrderStatus.CANCELLED)
         verify(stockMovementService).reverseByReference(eq("PO-${received.poNumber}"), eq(orgId), eq(userId))
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CANCELLED, result, userId)
     }
 
     @Test
@@ -332,13 +633,14 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines =
+                        val billedLines =
                             lines.map { line ->
                                 line.apply {
                                     receivedQuantity = quantity
                                     billedQuantity = quantity
                                 }
                             }
+                        lines = billedLines.toMutableList()
                     }
                 }
         whenever(repository.findById(billed.id)).thenReturn(Optional.of(billed))
@@ -356,7 +658,7 @@ class PurchaseOrderServiceTest {
                 .let { po ->
                     po.apply {
                         status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }
+                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
         val lineId = received.lines.first().id

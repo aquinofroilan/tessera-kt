@@ -7,6 +7,7 @@ import com.aquinofroilan.tessera.domain.procurement.dto.CreatePurchaseOrderReque
 import com.aquinofroilan.tessera.domain.procurement.dto.GenerateBillRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.PurchaseOrderResponse
 import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequest
+import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderRequest
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import com.aquinofroilan.tessera.domain.procurement.service.PurchaseOrderService
 import com.aquinofroilan.tessera.security.AuthenticationContext
@@ -19,6 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -72,6 +74,16 @@ class PurchaseOrderController(
         @PathVariable id: java.util.UUID,
     ): ResponseEntity<Any> = ResponseEntity.ok(PurchaseOrderResponse.from(purchaseOrderService.getPurchaseOrder(id, orgId)))
 
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('procurement:write')")
+    fun updatePurchaseOrder(
+        @CurrentOrganizationId orgId: UUID,
+        @CurrentUserId userId: UUID,
+        @PathVariable id: java.util.UUID,
+        @Valid @RequestBody request: UpdatePurchaseOrderRequest,
+    ): ResponseEntity<Any> =
+        ResponseEntity.ok(PurchaseOrderResponse.from(purchaseOrderService.updatePurchaseOrder(id, request, orgId, userId)))
+
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAuthority('procurement:approve')")
     fun approvePurchaseOrder(
@@ -114,8 +126,12 @@ class PurchaseOrderController(
     @PreAuthorize("hasAuthority('procurement:write')")
     fun closePurchaseOrder(
         @CurrentOrganizationId orgId: UUID,
+        @CurrentUserId userId: UUID,
         @PathVariable id: java.util.UUID,
-    ): ResponseEntity<Any> = ResponseEntity.ok(PurchaseOrderResponse.from(purchaseOrderService.closePurchaseOrder(id, orgId)))
+    ): ResponseEntity<Any> {
+        val po = purchaseOrderService.closePurchaseOrder(id, orgId, userId)
+        return ResponseEntity.ok(PurchaseOrderResponse.from(po))
+    }
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAuthority('procurement:write')")

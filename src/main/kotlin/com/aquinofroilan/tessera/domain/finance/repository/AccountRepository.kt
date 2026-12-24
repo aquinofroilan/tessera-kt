@@ -10,6 +10,22 @@ import java.util.Optional
 interface AccountRepository : JpaRepository<Account, java.util.UUID> {
     fun findByOrganizationId(organizationId: java.util.UUID): List<Account>
 
+    fun findByOrganizationIdAndType(
+        organizationId: java.util.UUID,
+        type: AccountType,
+    ): List<Account>
+
+    fun findByOrganizationIdAndParentId(
+        organizationId: java.util.UUID,
+        parentId: java.util.UUID,
+    ): List<Account>
+
+    fun findByOrganizationIdAndTypeAndParentId(
+        organizationId: java.util.UUID,
+        type: AccountType,
+        parentId: java.util.UUID,
+    ): List<Account>
+
     fun findByOrganizationIdAndIsActive(
         organizationId: java.util.UUID,
         isActive: Boolean,

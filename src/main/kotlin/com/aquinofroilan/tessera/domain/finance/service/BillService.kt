@@ -15,6 +15,7 @@ import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillPaymentRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillRepository
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.service.VendorService
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
@@ -48,8 +49,8 @@ class BillService(
         createdBy: java.util.UUID,
     ): Bill {
         val vendor = vendorService.getVendor(request.vendorId, organizationId)
-        if (!vendor.isActive) {
-            throw BusinessRuleException("Cannot create bill for inactive vendor")
+        if (vendor.status != VendorStatus.ACTIVE) {
+            throw BusinessRuleException("Cannot create bill for inactive or blocked vendor")
         }
 
         if (request.date.isAfter(request.dueDate)) {

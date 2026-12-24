@@ -80,7 +80,7 @@ class VendorPerformanceServiceTest {
             expectedDate = expectedDate,
             organizationId = orgId,
             status = status,
-            lines = listOf(line),
+            lines = mutableListOf(line),
             totalAmount = line.lineTotal,
             createdBy = userId,
             receivedAt = receivedAt,

@@ -105,6 +105,7 @@ class ProductController(
             imageUrl = imageUrl,
             listPrice = listPrice,
             priceCurrency = priceCurrency,
+            defaultPurchaseAccountId = defaultPurchaseAccountId,
             taxGroupId = taxGroupId,
             organizationId = organizationId,
             isLotTracked = isLotTracked,

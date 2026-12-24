@@ -5,6 +5,7 @@ import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Positive
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -34,6 +35,38 @@ data class CreatePurchaseOrderRequest(
     @field:NotEmpty(message = "At least one line item is required")
     @field:Valid
     val lines: List<CreatePurchaseOrderLineRequest>,
+    @field:Pattern(regexp = "^\\s*[A-Za-z]{3}\\s*$", message = "Currency code must be a 3-letter ISO code")
+    val currencyCode: String? = null,
+)
+
+data class UpdatePurchaseOrderLineRequest(
+    val id: java.util.UUID? = null,
+    @field:NotNull(message = "Product ID is required")
+    val productId: java.util.UUID,
+    val accountId: java.util.UUID? = null,
+    val costCenterId: java.util.UUID? = null,
+    @field:NotNull(message = "Quantity is required")
+    @field:Positive(message = "Quantity must be positive")
+    val quantity: BigDecimal?,
+    @field:NotNull(message = "Unit cost is required")
+    val unitCost: BigDecimal?,
+    val description: String? = null,
+)
+
+data class UpdatePurchaseOrderRequest(
+    @field:NotNull(message = "Vendor ID is required")
+    val vendorId: java.util.UUID,
+    @field:NotNull(message = "Warehouse ID is required")
+    val warehouseId: java.util.UUID,
+    @field:NotNull(message = "Order date is required")
+    val orderDate: LocalDate,
+    val expectedDate: LocalDate? = null,
+    val referenceNumber: String? = null,
+    @field:NotEmpty(message = "At least one line item is required")
+    @field:Valid
+    val lines: List<UpdatePurchaseOrderLineRequest>,
+    @field:Pattern(regexp = "^\\s*[A-Za-z]{3}\\s*$", message = "Currency code must be a 3-letter ISO code")
+    val currencyCode: String? = null,
 )
 
 data class ReceivePurchaseOrderLine(
@@ -131,6 +164,7 @@ data class PurchaseOrderResponse(
     val expectedDate: String?,
     val referenceNumber: String?,
     val organizationId: java.util.UUID,
+    val currencyCode: String,
     val status: PurchaseOrderStatus,
     val lines: List<PurchaseOrderLineResponse>,
     val totalAmount: BigDecimal,
@@ -153,9 +187,10 @@ data class PurchaseOrderResponse(
                 expectedDate = po.expectedDate?.toString(),
                 referenceNumber = po.referenceNumber,
                 organizationId = po.organizationId,
+                currencyCode = po.currencyCode,
                 status = po.status,
                 lines =
-                    po.lines.map { line ->
+                    po.lines.sortedBy { it.lineNumber }.map { line ->
                         PurchaseOrderLineResponse(
                             id = line.id,
                             lineNumber = line.lineNumber,
