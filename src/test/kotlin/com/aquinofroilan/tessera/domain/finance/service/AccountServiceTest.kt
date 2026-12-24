@@ -5,6 +5,9 @@ import com.aquinofroilan.tessera.domain.finance.dto.UpdateAccountRequest
 import com.aquinofroilan.tessera.domain.finance.model.Account
 import com.aquinofroilan.tessera.domain.finance.model.AccountType
 import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
+import com.aquinofroilan.tessera.domain.organization.model.AuditAction
+import com.aquinofroilan.tessera.domain.organization.model.AuditCategory
+import com.aquinofroilan.tessera.domain.organization.service.OrganizationAuditService
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.assertj.core.api.Assertions.assertThat
@@ -15,7 +18,9 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
 import org.springframework.dao.DuplicateKeyException
 import java.util.Optional
 import java.util.UUID
@@ -23,11 +28,13 @@ import java.util.UUID
 class AccountServiceTest {
     private lateinit var accountService: AccountService
     private lateinit var accountRepository: AccountRepository
+    private lateinit var auditService: OrganizationAuditService
 
     @BeforeEach
     fun setup() {
         accountRepository = mock(AccountRepository::class.java)
-        accountService = AccountService(accountRepository = accountRepository)
+        auditService = mock(OrganizationAuditService::class.java)
+        accountService = AccountService(accountRepository = accountRepository, auditService = auditService)
     }
 
     @Test
@@ -57,6 +64,7 @@ class AccountServiceTest {
         verify(accountRepository).save(captor.capture())
         assertThat(captor.firstValue.code).isEqualTo("1000")
         assertThat(captor.firstValue.organizationId).isEqualTo(java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d"))
+        verifyAccountAudit(AuditAction.ACCOUNT_CREATED, result)
     }
 
     @Test
@@ -206,6 +214,7 @@ class AccountServiceTest {
         verify(accountRepository).save(captor.capture())
         assertThat(captor.firstValue.code).isEqualTo("1000")
         assertThat(captor.firstValue.type).isEqualTo(AccountType.ASSET)
+        verifyAccountAudit(AuditAction.ACCOUNT_UPDATED, result)
     }
 
     @Test
@@ -443,6 +452,7 @@ class AccountServiceTest {
 
         assertThat(result.isActive).isTrue()
         verify(accountRepository).save(account)
+        verifyAccountAudit(AuditAction.ACCOUNT_ACTIVATED, account)
     }
 
     @Test
@@ -487,6 +497,7 @@ class AccountServiceTest {
         verify(accountRepository).save(captor.capture())
         assertThat(captor.firstValue.isActive).isFalse()
         assertThat(captor.firstValue.id).isEqualTo(java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"))
+        verifyAccountAudit(AuditAction.ACCOUNT_DEACTIVATED, captor.firstValue)
     }
 
     @Test
@@ -582,4 +593,23 @@ class AccountServiceTest {
         isActive = isActive,
         isSystemAccount = isSystemAccount,
     )
+
+    private fun verifyAccountAudit(
+        action: AuditAction,
+        account: Account,
+    ) {
+        verify(auditService).logEvent(
+            organizationId = eq(account.organizationId),
+            action = eq(action.name),
+            category = eq(AuditCategory.FINANCE),
+            entityType = eq("ACCOUNT"),
+            entityId = eq(account.id.toString()),
+            oldValue = anyOrNull(),
+            newValue = anyOrNull(),
+            actorId = anyOrNull(),
+            actorName = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+        )
+    }
 }
