@@ -83,7 +83,7 @@ class Bill(
         orphanRemoval = true,
         fetch = FetchType.EAGER,
     )
-    @JoinColumn(name = "bill_id")
+    @JoinColumn(name = "bill_id", nullable = false)
     @OrderBy("lineNumber ASC")
     var lines: List<BillLine>,
     @Column(name = "total_amount")

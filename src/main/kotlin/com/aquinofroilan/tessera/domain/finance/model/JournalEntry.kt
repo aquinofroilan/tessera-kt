@@ -83,7 +83,7 @@ class JournalEntry(
         orphanRemoval = true,
         fetch = FetchType.EAGER,
     )
-    @JoinColumn(name = "journal_entry_id")
+    @JoinColumn(name = "journal_entry_id", nullable = false)
     @OrderBy("lineNumber ASC")
     var lines: List<JournalEntryLine>,
     @Column(name = "created_by", columnDefinition = "uuid")

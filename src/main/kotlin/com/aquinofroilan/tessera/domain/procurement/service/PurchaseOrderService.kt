@@ -10,6 +10,7 @@ import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.inventory.dto.CreateStockMovementRequest
 import com.aquinofroilan.tessera.domain.inventory.model.Product
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovementType
+import com.aquinofroilan.tessera.domain.inventory.repository.ProductLotRepository
 import com.aquinofroilan.tessera.domain.inventory.service.ProductService
 import com.aquinofroilan.tessera.domain.inventory.service.StockMovementService
 import com.aquinofroilan.tessera.domain.inventory.service.WarehouseService
@@ -27,6 +28,7 @@ import com.aquinofroilan.tessera.domain.procurement.dto.MatchStatus
 import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderRequest
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrder
+import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderBillingStatus
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderLine
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
@@ -57,6 +59,7 @@ class PurchaseOrderService(
     private val organizationRepository: OrganizationRepository,
     private val currencyService: CurrencyService,
     private val auditService: OrganizationAuditService,
+    private val productLots: ProductLotRepository,
 ) {
     @Transactional
     fun createPurchaseOrder(
@@ -131,6 +134,13 @@ class PurchaseOrderService(
         return po
     }
 
+    private fun lockPurchaseOrder(
+        id: java.util.UUID,
+        organizationId: java.util.UUID,
+    ): PurchaseOrder =
+        purchaseOrderRepository.findForUpdate(id, organizationId)
+            ?: throw ResourceNotFoundException("Purchase order not found")
+
     @Transactional
     fun updatePurchaseOrder(
         id: java.util.UUID,
@@ -138,7 +148,7 @@ class PurchaseOrderService(
         organizationId: java.util.UUID,
         updatedBy: java.util.UUID,
     ): PurchaseOrder {
-        val po = getPurchaseOrder(id, organizationId)
+        val po = lockPurchaseOrder(id, organizationId)
         if (po.status != PurchaseOrderStatus.DRAFT) {
             throw BusinessRuleException("Only draft purchase orders can be updated")
         }
@@ -224,7 +234,7 @@ class PurchaseOrderService(
         organizationId: java.util.UUID,
         approvedBy: java.util.UUID,
     ): PurchaseOrder {
-        val po = getPurchaseOrder(id, organizationId)
+        val po = lockPurchaseOrder(id, organizationId)
         if (po.status != PurchaseOrderStatus.DRAFT) {
             throw BusinessRuleException("Only draft purchase orders can be approved")
         }
@@ -271,6 +281,19 @@ class PurchaseOrderService(
         return approved
     }
 
+    @Transactional(readOnly = true)
+    fun getReceiptExpiry(
+        id: java.util.UUID,
+        lineId: java.util.UUID,
+        lotNumber: String,
+        organizationId: java.util.UUID,
+    ): LocalDate? {
+        val line =
+            getPurchaseOrder(id, organizationId).lines.find { it.id == lineId }
+                ?: throw ResourceNotFoundException("Purchase order line not found")
+        return productLots.findByOrganizationIdAndProductIdAndLotNumber(organizationId, line.productId, lotNumber.trim())?.expiryDate
+    }
+
     @Transactional
     fun receivePurchaseOrder(
         id: java.util.UUID,
@@ -278,20 +301,24 @@ class PurchaseOrderService(
         organizationId: java.util.UUID,
         userId: java.util.UUID,
     ): PurchaseOrder {
-        val po = getPurchaseOrder(id, organizationId)
+        val po = lockPurchaseOrder(id, organizationId)
         if (po.status != PurchaseOrderStatus.APPROVED && po.status != PurchaseOrderStatus.PARTIALLY_RECEIVED) {
             throw BusinessRuleException("Only approved or partially received purchase orders can be received")
         }
         val oldValue = po.toAuditSnapshot()
 
         val byId = po.lines.associateBy { it.id }
+        val receiptLines = request?.lines.orEmpty().associateBy { it.lineId }
+        if (receiptLines.size != request?.lines.orEmpty().size) {
+            throw BusinessRuleException("Receive each purchase order line once per receipt. Use separate receipts for different lots.")
+        }
         val requested =
-            if (request?.lines.isNullOrEmpty()) {
+            if (receiptLines.isEmpty()) {
                 po.lines
                     .associate { it.id to it.quantity.subtract(it.receivedQuantity) }
                     .filterValues { it.signum() > 0 }
             } else {
-                request.lines.associate { it.lineId to (it.quantity ?: throw BusinessRuleException("Quantity is required")) }
+                receiptLines.mapValues { it.value.quantity ?: throw BusinessRuleException("Quantity is required") }
             }
         requested.keys.forEach { if (it !in byId) throw BusinessRuleException("Unknown purchase order line '$it'") }
         if (requested.isEmpty()) {
@@ -306,9 +333,27 @@ class PurchaseOrderService(
                 if (qty > remaining) {
                     throw BusinessRuleException("Cannot receive $qty of '${line.productSku}'; only $remaining remaining")
                 }
+                val receipt = receiptLines[line.id]
+                val lot = receipt?.lotNumber?.trim()?.ifBlank { null }
+                val serials = receipt?.serialNumbers?.map { it.trim() }
+                if (serials.orEmpty().any { it.isBlank() || it.length > 100 }) {
+                    throw BusinessRuleException("Serial numbers must contain 1 to 100 characters")
+                }
+                if (lot != null && (receipt.expiryDate != null || !serials.isNullOrEmpty()) && lot.length > 100) {
+                    throw BusinessRuleException("Lot numbers for serialized or expiry-tracked items cannot exceed 100 characters")
+                }
+                if (lot != null && receipt.expiryDate != null) {
+                    val existing = productLots.findByOrganizationIdAndProductIdAndLotNumber(organizationId, line.productId, lot)
+                    if (existing?.expiryDate != null && existing.expiryDate != receipt.expiryDate) {
+                        throw BusinessRuleException("Lot '$lot' already has an expiry date of ${existing.expiryDate}")
+                    }
+                }
                 stockMovementService.createMovement(
                     CreateStockMovementRequest(
                         type = StockMovementType.RECEIPT,
+                        lotNumber = lot,
+                        serialNumbers = serials,
+                        expiryDate = receipt?.expiryDate,
                         productId = line.productId,
                         warehouseId = po.warehouseId,
                         quantity = qty,
@@ -375,7 +420,7 @@ class PurchaseOrderService(
         organizationId: java.util.UUID,
         createdBy: java.util.UUID,
     ): Bill {
-        val po = getPurchaseOrder(id, organizationId)
+        val po = lockPurchaseOrder(id, organizationId)
         if (po.status != PurchaseOrderStatus.PARTIALLY_RECEIVED && po.status != PurchaseOrderStatus.RECEIVED) {
             throw BusinessRuleException("Purchase order must have received goods before billing")
         }
@@ -615,9 +660,12 @@ class PurchaseOrderService(
         organizationId: java.util.UUID,
         closedBy: java.util.UUID,
     ): PurchaseOrder {
-        val po = getPurchaseOrder(id, organizationId)
-        if (po.status != PurchaseOrderStatus.RECEIVED) {
-            throw BusinessRuleException("Only received purchase orders can be closed")
+        val po = lockPurchaseOrder(id, organizationId)
+        if (po.status != PurchaseOrderStatus.RECEIVED || po.lines.any { it.receivedQuantity.compareTo(it.quantity) != 0 }) {
+            throw BusinessRuleException("Only fully received purchase orders can be closed")
+        }
+        if (po.billingStatus != PurchaseOrderBillingStatus.FULLY_BILLED) {
+            throw BusinessRuleException("Bill all received quantities before closing this purchase order")
         }
         val oldValue = po.toAuditSnapshot()
         po.status = PurchaseOrderStatus.CLOSED
@@ -632,22 +680,16 @@ class PurchaseOrderService(
         organizationId: java.util.UUID,
         userId: java.util.UUID,
     ): PurchaseOrder {
-        val po = getPurchaseOrder(id, organizationId)
-        if (po.status == PurchaseOrderStatus.CANCELLED || po.status == PurchaseOrderStatus.CLOSED) {
-            throw BusinessRuleException("Closed or cancelled purchase orders cannot be cancelled")
+        val po = lockPurchaseOrder(id, organizationId)
+        if (po.status != PurchaseOrderStatus.DRAFT && po.status != PurchaseOrderStatus.APPROVED) {
+            throw BusinessRuleException("Only draft or approved purchase orders can be cancelled")
+        }
+        if (po.receivedAt != null || po.lines.any { it.receivedQuantity.signum() != 0 || it.billedQuantity.signum() != 0 }) {
+            throw BusinessRuleException("Cannot cancel a purchase order with receipts or billed quantities")
         }
         val oldValue = po.toAuditSnapshot()
-        if (po.lines.any { it.billedQuantity.signum() > 0 }) {
-            throw BusinessRuleException("Cannot cancel a purchase order that has generated bills; void the bills first")
-        }
-
-        val received = po.status == PurchaseOrderStatus.PARTIALLY_RECEIVED || po.status == PurchaseOrderStatus.RECEIVED
-        if (received) {
-            stockMovementService.reverseByReference("PO-${po.poNumber}", organizationId, userId)
-        }
-
-        if (received) {
-            po.lines.forEach { it.receivedQuantity = BigDecimal.ZERO }
+        if (po.status == PurchaseOrderStatus.APPROVED) {
+            journalEntryService.releasePurchaseOrderEncumbrance(po.id, organizationId, userId)
         }
         po.status = PurchaseOrderStatus.CANCELLED
         po.cancelledAt = LocalDateTime.now(ZoneOffset.UTC)

@@ -21,6 +21,12 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 
+enum class PurchaseOrderBillingStatus {
+    UNBILLED,
+    PARTIALLY_BILLED,
+    FULLY_BILLED,
+}
+
 enum class PurchaseOrderStatus {
     DRAFT,
     APPROVED,
@@ -112,4 +118,12 @@ class PurchaseOrder(
     var updatedAt: LocalDateTime? = null,
     @Column(name = "currency_code", columnDefinition = "char(3)", nullable = false)
     var currencyCode: String = "USD",
-)
+) {
+    val billingStatus: PurchaseOrderBillingStatus
+        get() =
+            when {
+                lines.all { it.billedQuantity.signum() == 0 } -> PurchaseOrderBillingStatus.UNBILLED
+                lines.all { it.billedQuantity.compareTo(it.quantity) == 0 } -> PurchaseOrderBillingStatus.FULLY_BILLED
+                else -> PurchaseOrderBillingStatus.PARTIALLY_BILLED
+            }
+}
