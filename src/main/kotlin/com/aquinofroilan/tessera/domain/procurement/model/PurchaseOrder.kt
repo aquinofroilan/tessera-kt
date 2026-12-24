@@ -9,6 +9,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.FetchType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
+import jakarta.persistence.ManyToOne
 import jakarta.persistence.OneToMany
 import jakarta.persistence.OrderBy
 import jakarta.persistence.Table
@@ -19,6 +20,12 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
+
+enum class PurchaseOrderBillingStatus {
+    UNBILLED,
+    PARTIALLY_BILLED,
+    FULLY_BILLED,
+}
 
 enum class PurchaseOrderStatus {
     DRAFT,
@@ -57,7 +64,11 @@ class PurchaseOrderLine(
     @Column(name = "billed_quantity")
     var billedQuantity: BigDecimal = BigDecimal.ZERO,
     var description: String? = null,
-)
+) {
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "purchase_order_id", nullable = false)
+    lateinit var purchaseOrder: PurchaseOrder
+}
 
 @Entity
 @Table(name = "purchase_orders")
@@ -84,10 +95,9 @@ class PurchaseOrder(
     var organizationId: java.util.UUID,
     @Enumerated(EnumType.STRING)
     var status: PurchaseOrderStatus = PurchaseOrderStatus.DRAFT,
-    @OneToMany(cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.EAGER)
-    @JoinColumn(name = "purchase_order_id")
+    @OneToMany(mappedBy = "purchaseOrder", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.EAGER)
     @OrderBy("lineNumber ASC")
-    var lines: List<PurchaseOrderLine>,
+    var lines: MutableList<PurchaseOrderLine>,
     @Column(name = "total_amount")
     var totalAmount: BigDecimal,
     @Column(name = "created_by", columnDefinition = "uuid")
@@ -106,4 +116,14 @@ class PurchaseOrder(
     @LastModifiedDate
     @Column(name = "updated_at")
     var updatedAt: LocalDateTime? = null,
-)
+    @Column(name = "currency_code", columnDefinition = "char(3)", nullable = false)
+    var currencyCode: String = "USD",
+) {
+    val billingStatus: PurchaseOrderBillingStatus
+        get() =
+            when {
+                lines.all { it.billedQuantity.signum() == 0 } -> PurchaseOrderBillingStatus.UNBILLED
+                lines.all { it.billedQuantity.compareTo(it.quantity) == 0 } -> PurchaseOrderBillingStatus.FULLY_BILLED
+                else -> PurchaseOrderBillingStatus.PARTIALLY_BILLED
+            }
+}

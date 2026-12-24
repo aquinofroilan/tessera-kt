@@ -93,7 +93,7 @@ class OrganizationSettingsServiceTest {
                 description = "New Description",
                 legalName = "Acme Global International LLC",
                 tradeName = "Acme Global",
-                baseCurrency = "EUR",
+                baseCurrency = " eur ",
                 fiscalYearStart = newFiscalStart,
                 timezone = "America/New_York",
                 logoUrl = "https://example.com/new-logo.svg",

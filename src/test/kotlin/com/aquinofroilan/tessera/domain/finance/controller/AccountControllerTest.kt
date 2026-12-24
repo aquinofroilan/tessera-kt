@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when`
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.Import
@@ -150,7 +151,7 @@ class AccountControllerTest {
             .andExpect(jsonPath("$.name").value("Cash"))
             .andExpect(jsonPath("$.type").value("ASSET"))
             .andExpect(jsonPath("$.organizationId").value("4abe9f6d-6df3-6e5c-953e-3695db9a5216"))
-            .andExpect(jsonPath("$.systemAccount").value(false))
+            .andExpect(jsonPath("$.isSystemAccount").value(false))
     }
 
     @Test
@@ -179,17 +180,33 @@ class AccountControllerTest {
 
     @Test
     fun `GET accounts should return 200 with account list`() {
-        val accounts = listOf(createMockAccount())
-        `when`(accountService.listAccounts(any(), anyOrNull(), anyOrNull())).thenReturn(accounts)
+        val accounts =
+            listOf(
+                createMockAccount(),
+                createMockAccount().apply { isActive = false },
+            )
+        `when`(accountService.listAccounts(any(), anyOrNull(), anyOrNull(), eq(false))).thenReturn(accounts)
 
         mockMvc
             .perform(get("/api/v1/finance/accounts"))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$.length()").value(2))
             .andExpect(jsonPath("$[0].id").value("12a14436-99e0-5e9d-9396-3a670fc505c0"))
             .andExpect(jsonPath("$[0].code").value("1000"))
             .andExpect(jsonPath("$[0].name").value("Cash"))
             .andExpect(jsonPath("$[0].type").value("ASSET"))
+            .andExpect(jsonPath("$[1].isActive").value(false))
+    }
+
+    @Test
+    fun `GET accounts should pass activeOnly filter`() {
+        `when`(accountService.listAccounts(any(), anyOrNull(), anyOrNull(), eq(true)))
+            .thenReturn(listOf(createMockAccount()))
+
+        mockMvc
+            .perform(get("/api/v1/finance/accounts").param("activeOnly", "true"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.length()").value(1))
     }
 
     @Test
@@ -230,6 +247,30 @@ class AccountControllerTest {
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.id").value("12a14436-99e0-5e9d-9396-3a670fc505c0"))
             .andExpect(jsonPath("$.name").value("Updated Cash"))
+    }
+
+    @Test
+    fun `POST accounts activate should return active account`() {
+        val account = createMockAccount().apply { isActive = false }
+        `when`(accountService.activateAccount(any(), any())).thenAnswer {
+            account.isActive = true
+            account
+        }
+
+        mockMvc
+            .perform(post("/api/v1/finance/accounts/12a14436-99e0-5e9d-9396-3a670fc505c0/activate"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.id").value("12a14436-99e0-5e9d-9396-3a670fc505c0"))
+            .andExpect(jsonPath("$.isActive").value(true))
+    }
+
+    @Test
+    fun `POST accounts activate should return 403 without account update permission`() {
+        setupAuthWithPermissions("account:read")
+
+        mockMvc
+            .perform(post("/api/v1/finance/accounts/12a14436-99e0-5e9d-9396-3a670fc505c0/activate"))
+            .andExpect(status().isForbidden)
     }
 
     @Test

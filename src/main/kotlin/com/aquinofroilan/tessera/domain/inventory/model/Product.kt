@@ -30,6 +30,8 @@ class Product(
     var listPrice: BigDecimal,
     @Column(name = "price_currency", columnDefinition = "char(3)")
     var priceCurrency: String,
+    @Column(name = "default_purchase_account_id", columnDefinition = "uuid")
+    var defaultPurchaseAccountId: UUID? = null,
     @Column(name = "tax_group_id", columnDefinition = "uuid")
     var taxGroupId: UUID? = null,
     @Column(name = "uom_id", columnDefinition = "uuid")

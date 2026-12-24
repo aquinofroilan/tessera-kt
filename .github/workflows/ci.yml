@@ -2,9 +2,9 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [ production, staging ]
+    branches: [ prod_deploy, prod, staging, staging_deploy ]
   pull_request:
-    branches: [ production, staging ]
+    branches: [ prod_deploy, prod, staging, staging_deploy ]
 
 env:
   JAVA_VERSION: '26'

@@ -88,6 +88,11 @@ interface JournalEntryRepository :
 
     fun countByOrganizationId(organizationId: java.util.UUID): Long
 
+    fun findByOrganizationIdAndSourceReference(
+        organizationId: java.util.UUID,
+        sourceReference: String,
+    ): List<JournalEntry>
+
     fun existsByOrganizationIdAndSourceReference(
         organizationId: java.util.UUID,
         sourceReference: String,

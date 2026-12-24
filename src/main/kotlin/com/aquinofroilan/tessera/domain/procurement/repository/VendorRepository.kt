@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.procurement.repository
 
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.stereotype.Repository
 
@@ -13,8 +14,8 @@ interface VendorRepository : JpaRepository<Vendor, java.util.UUID> {
         organizationId: java.util.UUID,
     ): java.util.Optional<Vendor>
 
-    fun findByOrganizationIdAndIsActive(
+    fun findByOrganizationIdAndStatus(
         organizationId: java.util.UUID,
-        isActive: Boolean,
+        status: VendorStatus,
     ): List<Vendor>
 }
