@@ -38,7 +38,7 @@ repositories {
 }
 
 dependencies {
-    implementation("org.apache.poi:poi-ooxml:6.0.0")
+    implementation("org.apache.poi:poi-ooxml:6.0.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("com.github.librepdf:openpdf:3.0.6")
     implementation("com.posthog.java:posthog:1.2.0")
