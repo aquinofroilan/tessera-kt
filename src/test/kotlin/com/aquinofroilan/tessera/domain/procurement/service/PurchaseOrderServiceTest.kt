@@ -9,8 +9,11 @@ import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.service.BillService
 import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.inventory.model.Product
+import com.aquinofroilan.tessera.domain.inventory.model.ProductLot
 import com.aquinofroilan.tessera.domain.inventory.model.StockMovementType
 import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
+import com.aquinofroilan.tessera.domain.inventory.repository.ProductLotRepository
+import com.aquinofroilan.tessera.domain.inventory.repository.ProductTracking
 import com.aquinofroilan.tessera.domain.inventory.service.ProductService
 import com.aquinofroilan.tessera.domain.inventory.service.StockMovementService
 import com.aquinofroilan.tessera.domain.inventory.service.WarehouseService
@@ -32,6 +35,7 @@ import com.aquinofroilan.tessera.domain.procurement.dto.ReceivePurchaseOrderRequ
 import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderLineRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.UpdatePurchaseOrderRequest
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrder
+import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderBillingStatus
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
 import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
@@ -60,6 +64,7 @@ class PurchaseOrderServiceTest {
     private lateinit var vendorService: VendorService
     private lateinit var warehouseService: WarehouseService
     private lateinit var productService: ProductService
+    private val productLots = mock(ProductLotRepository::class.java)
     private lateinit var stockMovementService: StockMovementService
     private lateinit var accountRepository: AccountRepository
     private lateinit var billService: BillService
@@ -172,6 +177,7 @@ class PurchaseOrderServiceTest {
                 organizationRepository,
                 currencyService,
                 auditService,
+                productLots,
             )
     }
 
@@ -245,7 +251,12 @@ class PurchaseOrderServiceTest {
         assertThat(po.lines.first().purchaseOrder).isSameAs(po)
         assertThat(po.lines.first().accountId).isEqualTo(productAccountId)
         assertThat(po.currencyCode).isEqualTo("PHP")
-        assertThat(PurchaseOrderResponse.from(po).currencyCode).isEqualTo("PHP")
+        val tracking = ProductTracking(po.lines.first().productId, isLotTracked = true, isSerialized = true, hasExpiry = true)
+        val response = PurchaseOrderResponse.from(po, mapOf(tracking.id to tracking))
+        assertThat(response.currencyCode).isEqualTo("PHP")
+        assertThat(response.lines.first().isLotTracked).isTrue()
+        assertThat(response.lines.first().isSerialized).isTrue()
+        assertThat(response.lines.first().hasExpiry).isTrue()
         verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CREATED, po, userId)
     }
 
@@ -253,7 +264,7 @@ class PurchaseOrderServiceTest {
     fun `update replaces draft order details and lines while preserving supplied line IDs`() {
         val po = service.createPurchaseOrder(createRequest(), orgId, userId)
         val existingLineId = po.lines.first().id
-        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
 
         val updated =
             service.updatePurchaseOrder(
@@ -307,7 +318,7 @@ class PurchaseOrderServiceTest {
     @Test
     fun `update rejects a non-draft purchase order`() {
         val po = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
-        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
 
         assertThatThrownBy {
             service.updatePurchaseOrder(
@@ -323,7 +334,7 @@ class PurchaseOrderServiceTest {
     @Test
     fun `update rejects a line ID belonging to another purchase order`() {
         val po = service.createPurchaseOrder(createRequest(), orgId, userId)
-        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
 
         assertThatThrownBy {
             service.updatePurchaseOrder(
@@ -413,7 +424,7 @@ class PurchaseOrderServiceTest {
     @Test
     fun `approval posts line account against purchase order encumbrances`() {
         val po = service.createPurchaseOrder(createRequest(), orgId, userId)
-        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
 
         service.approvePurchaseOrder(po.id, orgId, userId)
 
@@ -482,7 +493,7 @@ class PurchaseOrderServiceTest {
     @Test
     fun `receive posts a RECEIPT stock movement per line and marks RECEIVED`() {
         val approved = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
-        whenever(repository.findById(approved.id)).thenReturn(java.util.Optional.of(approved))
+        whenever(repository.findForUpdate(approved.id, orgId)).thenReturn(approved)
 
         val received = service.receivePurchaseOrder(approved.id, null, orgId, userId)
 
@@ -491,6 +502,7 @@ class PurchaseOrderServiceTest {
         verify(stockMovementService, times(1)).createMovement(
             argThat {
                 type == StockMovementType.RECEIPT &&
+                    lotNumber == null &&
                     warehouseId == java.util.UUID.fromString("c91d2c12-b2b4-3634-a3bb-d0ff561af4ff") &&
                     productId == java.util.UUID.fromString("c2cf5eda-4c7a-30a7-9e0b-be843869ca89")
             },
@@ -502,7 +514,7 @@ class PurchaseOrderServiceTest {
     @Test
     fun `receive is rejected unless APPROVED`() {
         val draft = service.createPurchaseOrder(createRequest(), orgId, userId)
-        whenever(repository.findById(draft.id)).thenReturn(java.util.Optional.of(draft))
+        whenever(repository.findForUpdate(draft.id, orgId)).thenReturn(draft)
 
         assertThatThrownBy { service.receivePurchaseOrder(draft.id, null, orgId, userId) }
             .isInstanceOf(BusinessRuleException::class.java)
@@ -513,25 +525,72 @@ class PurchaseOrderServiceTest {
     fun `partial receive leaves the order PARTIALLY_RECEIVED`() {
         val approved = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
         val lineId = approved.lines.first().id
-        whenever(repository.findById(approved.id)).thenReturn(Optional.of(approved))
+        whenever(repository.findForUpdate(approved.id, orgId)).thenReturn(approved)
 
         val result =
             service.receivePurchaseOrder(
                 approved.id,
-                ReceivePurchaseOrderRequest(listOf(ReceivePurchaseOrderLine(lineId, BigDecimal("4")))),
+                ReceivePurchaseOrderRequest(listOf(ReceivePurchaseOrderLine(lineId, BigDecimal("4"), " LOT-1 "))),
                 orgId,
                 userId,
             )
 
         assertThat(result.status).isEqualTo(PurchaseOrderStatus.PARTIALLY_RECEIVED)
         assertThat(result.lines.first().receivedQuantity).isEqualByComparingTo("4")
+        verify(stockMovementService).createMovement(argThat { lotNumber == "LOT-1" }, eq(orgId), eq(userId))
+    }
+
+    @Test
+    fun `serialized receipt passes trimmed serials and expiry to inventory`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
+        val expiry = LocalDate.of(2030, 1, 1)
+        val line = ReceivePurchaseOrderLine(po.lines.first().id, BigDecimal("2"), "LOT", listOf(" A ", "B"), expiry)
+
+        service.receivePurchaseOrder(po.id, ReceivePurchaseOrderRequest(listOf(line)), orgId, userId)
+
+        verify(stockMovementService).createMovement(
+            argThat { lotNumber == "LOT" && serialNumbers == listOf("A", "B") && expiryDate == expiry },
+            eq(orgId),
+            eq(userId),
+        )
+    }
+
+    @Test
+    fun `existing lot expiry is returned and cannot be overwritten by a receipt`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
+        whenever(repository.findById(po.id)).thenReturn(Optional.of(po))
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
+        val line = po.lines.first()
+        val expiry = LocalDate.of(2030, 1, 1)
+        whenever(productLots.findByOrganizationIdAndProductIdAndLotNumber(orgId, line.productId, "LOT")).thenReturn(
+            ProductLot(organizationId = orgId, productId = line.productId, lotNumber = "LOT", expiryDate = expiry),
+        )
+        assertThat(service.getReceiptExpiry(po.id, line.id, "LOT", orgId)).isEqualTo(expiry)
+        val receipt = ReceivePurchaseOrderLine(line.id, BigDecimal.ONE, "LOT", expiryDate = expiry.plusDays(1))
+        assertThatThrownBy { service.receivePurchaseOrder(po.id, ReceivePurchaseOrderRequest(listOf(receipt)), orgId, userId) }
+            .isInstanceOf(BusinessRuleException::class.java)
+            .hasMessageContaining("already has an expiry")
+        verify(stockMovementService, never()).createMovement(any(), any(), any())
+    }
+
+    @Test
+    fun `duplicate receipt lines cannot silently overwrite a lot`() {
+        val approved = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
+        whenever(repository.findForUpdate(approved.id, orgId)).thenReturn(approved)
+        val lines = listOf("A", "B").map { ReceivePurchaseOrderLine(approved.lines.first().id, BigDecimal.ONE, it) }
+
+        assertThatThrownBy { service.receivePurchaseOrder(approved.id, ReceivePurchaseOrderRequest(lines), orgId, userId) }
+            .isInstanceOf(BusinessRuleException::class.java)
+            .hasMessageContaining("separate receipts")
+        verify(stockMovementService, never()).createMovement(any(), any(), any())
     }
 
     @Test
     fun `receiving more than ordered is rejected`() {
         val approved = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
         val lineId = approved.lines.first().id
-        whenever(repository.findById(approved.id)).thenReturn(Optional.of(approved))
+        whenever(repository.findForUpdate(approved.id, orgId)).thenReturn(approved)
 
         assertThatThrownBy {
             service.receivePurchaseOrder(
@@ -554,7 +613,7 @@ class PurchaseOrderServiceTest {
                         lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
                     }
                 }
-        whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
+        whenever(repository.findForUpdate(received.id, orgId)).thenReturn(received)
         whenever(billService.createBill(any(), eq(orgId), any())).thenReturn(mock(Bill::class.java))
 
         service.generateBill(received.id, null, orgId, userId)
@@ -570,13 +629,40 @@ class PurchaseOrderServiceTest {
     }
 
     @Test
+    fun `close rejects incomplete receipts and incomplete billing without changing status`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
+        val line = po.lines.single()
+        line.receivedQuantity = BigDecimal.ONE
+        line.billedQuantity = BigDecimal.ONE
+        po.status = PurchaseOrderStatus.PARTIALLY_RECEIVED
+        assertThat(po.billingStatus).isEqualTo(PurchaseOrderBillingStatus.PARTIALLY_BILLED)
+        assertThatThrownBy { service.closePurchaseOrder(po.id, orgId, userId) }.isInstanceOf(BusinessRuleException::class.java)
+        po.status = PurchaseOrderStatus.RECEIVED
+        line.billedQuantity = line.quantity
+        assertThatThrownBy { service.closePurchaseOrder(po.id, orgId, userId) }.hasMessageContaining("fully received")
+        line.receivedQuantity = line.quantity
+        for (billed in listOf(BigDecimal.ZERO, BigDecimal.ONE, line.quantity + BigDecimal.ONE)) {
+            line.billedQuantity = billed
+            assertThatThrownBy { service.closePurchaseOrder(po.id, orgId, userId) }.hasMessageContaining("Bill all")
+            assertThat(po.status).isEqualTo(PurchaseOrderStatus.RECEIVED)
+        }
+    }
+
+    @Test
     fun `close records purchase order audit event`() {
         val received = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.RECEIVED }
-        whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
+        whenever(repository.findForUpdate(received.id, orgId)).thenReturn(received)
+        received.lines.forEach {
+            it.receivedQuantity = it.quantity
+            it.billedQuantity = it.quantity.setScale(4)
+        }
 
         val closed = service.closePurchaseOrder(received.id, orgId, userId)
 
         assertThat(closed.status).isEqualTo(PurchaseOrderStatus.CLOSED)
+        assertThat(closed.billingStatus).isEqualTo(PurchaseOrderBillingStatus.FULLY_BILLED)
+        assertThatThrownBy { service.closePurchaseOrder(received.id, orgId, userId) }.isInstanceOf(BusinessRuleException::class.java)
         verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CLOSED, closed, userId)
     }
 
@@ -592,7 +678,7 @@ class PurchaseOrderServiceTest {
                     }
                 }
         val lineId = received.lines.first().id
-        whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
+        whenever(repository.findForUpdate(received.id, orgId)).thenReturn(received)
         // PO cost is 5; billing at 10 is a 100% variance, well beyond the 5% tolerance.
         assertThatThrownBy {
             service.generateBill(
@@ -606,48 +692,62 @@ class PurchaseOrderServiceTest {
     }
 
     @Test
-    fun `cancel of a received order reverses stock by reference`() {
-        val received =
-            service
-                .createPurchaseOrder(createRequest(), orgId, userId)
-                .let { po ->
-                    po.apply {
-                        status = PurchaseOrderStatus.RECEIVED
-                        lines = lines.map { line -> line.apply { receivedQuantity = quantity } }.toMutableList()
-                    }
-                }
-        whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
-
-        val result = service.cancelPurchaseOrder(received.id, orgId, userId)
-
-        assertThat(result.status).isEqualTo(PurchaseOrderStatus.CANCELLED)
-        verify(stockMovementService).reverseByReference(eq("PO-${received.poNumber}"), eq(orgId), eq(userId))
-        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CANCELLED, result, userId)
+    fun `cancel rejects received or terminal orders without reversing stock or releasing funds`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
+        val line = po.lines.first()
+        for (status in PurchaseOrderStatus.entries - setOf(PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.APPROVED)) {
+            po.status = status
+            line.receivedQuantity = if (status == PurchaseOrderStatus.RECEIVED) line.quantity else BigDecimal.ONE
+            val before = line.receivedQuantity
+            assertThatThrownBy { service.cancelPurchaseOrder(po.id, orgId, userId) }.isInstanceOf(BusinessRuleException::class.java)
+            assertThat(po.status).isEqualTo(status)
+            assertThat(line.receivedQuantity).isEqualTo(before)
+            assertThat(po.cancelledAt).isNull()
+        }
+        verify(stockMovementService, never()).reverseByReference(any(), any(), any())
+        verify(journalEntryService, never()).releasePurchaseOrderEncumbrance(any(), any(), any())
     }
 
     @Test
-    fun `cancel is blocked once a bill has been generated`() {
-        val billed =
-            service
-                .createPurchaseOrder(createRequest(), orgId, userId)
-                .let { po ->
-                    po.apply {
-                        status = PurchaseOrderStatus.RECEIVED
-                        val billedLines =
-                            lines.map { line ->
-                                line.apply {
-                                    receivedQuantity = quantity
-                                    billedQuantity = quantity
-                                }
-                            }
-                        lines = billedLines.toMutableList()
-                    }
-                }
-        whenever(repository.findById(billed.id)).thenReturn(Optional.of(billed))
+    fun `receipts or bills block cancellation even with an eligible status`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
+        val line = po.lines.first()
+        for (status in listOf(PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.APPROVED)) {
+            po.status = status
+            line.receivedQuantity = BigDecimal.ONE
+            assertThatThrownBy { service.cancelPurchaseOrder(po.id, orgId, userId) }.isInstanceOf(BusinessRuleException::class.java)
+            line.receivedQuantity = BigDecimal.ZERO
+            line.billedQuantity = BigDecimal.ONE
+            assertThatThrownBy { service.cancelPurchaseOrder(po.id, orgId, userId) }.isInstanceOf(BusinessRuleException::class.java)
+            line.billedQuantity = BigDecimal.ZERO
+            assertThat(po.status).isEqualTo(status)
+        }
+        verify(journalEntryService, never()).releasePurchaseOrderEncumbrance(any(), any(), any())
+    }
 
-        assertThatThrownBy { service.cancelPurchaseOrder(billed.id, orgId, userId) }
-            .isInstanceOf(BusinessRuleException::class.java)
-        verify(stockMovementService, never()).reverseByReference(any(), any(), any())
+    @Test
+    fun `draft cancellation records an audit event without a release`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId)
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
+        val result = service.cancelPurchaseOrder(po.id, orgId, userId)
+        assertThat(result.status).isEqualTo(PurchaseOrderStatus.CANCELLED)
+        assertThat(result.cancelledAt).isNotNull()
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CANCELLED, result, userId)
+        verify(journalEntryService, never()).releasePurchaseOrderEncumbrance(any(), any(), any())
+    }
+
+    @Test
+    fun `approved order releases only once and rejects a stale receipt`() {
+        val po = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.APPROVED }
+        whenever(repository.findForUpdate(po.id, orgId)).thenReturn(po)
+        val result = service.cancelPurchaseOrder(po.id, orgId, userId)
+        assertThat(result.status).isEqualTo(PurchaseOrderStatus.CANCELLED)
+        assertThatThrownBy { service.cancelPurchaseOrder(po.id, orgId, userId) }.isInstanceOf(BusinessRuleException::class.java)
+        assertThatThrownBy { service.receivePurchaseOrder(po.id, null, orgId, userId) }.isInstanceOf(BusinessRuleException::class.java)
+        verify(journalEntryService).releasePurchaseOrderEncumbrance(po.id, orgId, userId)
+        verify(stockMovementService, never()).createMovement(any(), any(), any())
     }
 
     @Test

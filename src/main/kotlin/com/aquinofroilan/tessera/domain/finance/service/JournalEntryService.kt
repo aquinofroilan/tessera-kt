@@ -2,11 +2,13 @@ package com.aquinofroilan.tessera.domain.finance.service
 
 import com.aquinofroilan.tessera.domain.finance.dto.AccountBalanceResponse
 import com.aquinofroilan.tessera.domain.finance.dto.CreateJournalEntryRequest
+import com.aquinofroilan.tessera.domain.finance.dto.JournalEntryLineRequest
 import com.aquinofroilan.tessera.domain.finance.dto.TrialBalanceResponse
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntry
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntryLine
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntrySource
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntryStatus
+import com.aquinofroilan.tessera.domain.finance.model.JournalEntryType
 import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.repository.AccountTotals
 import com.aquinofroilan.tessera.domain.finance.repository.JournalEntryRepository
@@ -152,6 +154,43 @@ class JournalEntryService(
                 postedAt = now,
             )
         }
+    }
+
+    // The caller holds the PO row lock until both the release and cancellation commit.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    fun releasePurchaseOrderEncumbrance(
+        orderId: java.util.UUID,
+        organizationId: java.util.UUID,
+        userId: java.util.UUID,
+    ) {
+        val original =
+            journalEntryRepository
+                .findByOrganizationIdAndSourceReference(organizationId, "PO-ENC-$orderId")
+                .singleOrNull { it.status == JournalEntryStatus.POSTED && it.type == JournalEntryType.ENCUMBRANCE }
+                ?: throw BusinessRuleException("Cannot identify a unique posted commitment for this purchase order")
+        val reference = "PO-ENC-CANCEL-$orderId"
+        if (journalEntryRepository.existsByOrganizationIdAndSourceReference(organizationId, reference)) {
+            throw BusinessRuleException("A cancellation entry already exists for this purchase order")
+        }
+        val request =
+            CreateJournalEntryRequest(
+                date = LocalDate.now(ZoneOffset.UTC),
+                description = "Release ${original.entryNumber} on purchase order cancellation",
+                type = JournalEntryType.ENCUMBRANCE,
+                sourceReference = reference,
+                lines =
+                    original.lines.map { line ->
+                        JournalEntryLineRequest(
+                            accountId = line.accountId,
+                            costCenterId = line.costCenterId,
+                            debit = line.credit,
+                            credit = line.debit,
+                            description = "Reverse ${original.entryNumber} line ${line.lineNumber}",
+                        )
+                    },
+            )
+        val release = createJournalEntry(request, organizationId, userId)
+        postJournalEntry(release.id, organizationId)
     }
 
     @Transactional
