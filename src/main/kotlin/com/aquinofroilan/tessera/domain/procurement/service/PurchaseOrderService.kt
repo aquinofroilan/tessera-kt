@@ -13,7 +13,10 @@ import com.aquinofroilan.tessera.domain.inventory.model.StockMovementType
 import com.aquinofroilan.tessera.domain.inventory.service.ProductService
 import com.aquinofroilan.tessera.domain.inventory.service.StockMovementService
 import com.aquinofroilan.tessera.domain.inventory.service.WarehouseService
+import com.aquinofroilan.tessera.domain.organization.model.AuditAction
+import com.aquinofroilan.tessera.domain.organization.model.AuditCategory
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
+import com.aquinofroilan.tessera.domain.organization.service.OrganizationAuditService
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchLineResult
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchResult
@@ -53,6 +56,7 @@ class PurchaseOrderService(
     private val journalEntryService: com.aquinofroilan.tessera.domain.finance.service.JournalEntryService,
     private val organizationRepository: OrganizationRepository,
     private val currencyService: CurrencyService,
+    private val auditService: OrganizationAuditService,
 ) {
     @Transactional
     fun createPurchaseOrder(
@@ -85,24 +89,32 @@ class PurchaseOrderService(
 
         val total = lines.fold(BigDecimal.ZERO) { sum, line -> sum.add(line.lineTotal) }
 
-        return saveWithRetry(organizationId) { number ->
-            PurchaseOrder(
-                poNumber = number,
-                vendorId = vendor.id,
-                vendorName = vendor.name,
-                warehouseId = warehouse.id,
-                orderDate = request.orderDate ?: throw BusinessRuleException("Order date is required"),
-                expectedDate = request.expectedDate,
-                referenceNumber = request.referenceNumber,
-                organizationId = organizationId,
-                lines = lines,
-                totalAmount = total,
-                createdBy = createdBy,
-                currencyCode = currencyCode,
-            ).also { purchaseOrder ->
-                purchaseOrder.lines.forEach { it.purchaseOrder = purchaseOrder }
+        val purchaseOrder =
+            saveWithRetry(organizationId) { number ->
+                PurchaseOrder(
+                    poNumber = number,
+                    vendorId = vendor.id,
+                    vendorName = vendor.name,
+                    warehouseId = warehouse.id,
+                    orderDate = request.orderDate ?: throw BusinessRuleException("Order date is required"),
+                    expectedDate = request.expectedDate,
+                    referenceNumber = request.referenceNumber,
+                    organizationId = organizationId,
+                    lines = lines,
+                    totalAmount = total,
+                    createdBy = createdBy,
+                    currencyCode = currencyCode,
+                ).also { purchaseOrder ->
+                    purchaseOrder.lines.forEach { it.purchaseOrder = purchaseOrder }
+                }
             }
-        }
+        auditPurchaseOrder(
+            purchaseOrder = purchaseOrder,
+            action = AuditAction.PURCHASE_ORDER_CREATED,
+            oldValue = null,
+            actorId = createdBy,
+        )
+        return purchaseOrder
     }
 
     fun getPurchaseOrder(
@@ -124,11 +136,13 @@ class PurchaseOrderService(
         id: java.util.UUID,
         request: UpdatePurchaseOrderRequest,
         organizationId: java.util.UUID,
+        updatedBy: java.util.UUID,
     ): PurchaseOrder {
         val po = getPurchaseOrder(id, organizationId)
         if (po.status != PurchaseOrderStatus.DRAFT) {
             throw BusinessRuleException("Only draft purchase orders can be updated")
         }
+        val oldValue = po.toAuditSnapshot()
 
         val vendor = vendorService.getVendor(request.vendorId, organizationId)
         if (vendor.status != VendorStatus.ACTIVE) {
@@ -180,11 +194,15 @@ class PurchaseOrderService(
             referenceNumber = request.referenceNumber
             this.currencyCode = currencyCode
             totalAmount = lines.fold(BigDecimal.ZERO) { sum, line -> sum.add(line.lineTotal) }
-            this.lines.clear()
-            this.lines.addAll(lines)
+            val retainedLineIds = lines.map { it.id }.toSet()
+            this.lines.removeIf { it.id !in retainedLineIds }
+            val newLines = lines.filterNot { requestedLine -> this.lines.any { it.id == requestedLine.id } }
+            this.lines.addAll(newLines)
             lines.forEach { it.purchaseOrder = this }
         }
-        return purchaseOrderRepository.save(po)
+        val updated = purchaseOrderRepository.save(po)
+        auditPurchaseOrder(updated, AuditAction.PURCHASE_ORDER_UPDATED, oldValue, updatedBy)
+        return updated
     }
 
     fun listPurchaseOrders(
@@ -210,6 +228,7 @@ class PurchaseOrderService(
         if (po.status != PurchaseOrderStatus.DRAFT) {
             throw BusinessRuleException("Only draft purchase orders can be approved")
         }
+        val oldValue = po.toAuditSnapshot()
         po.status = PurchaseOrderStatus.APPROVED
         po.approvedAt = LocalDateTime.now(ZoneOffset.UTC)
         po.approvedBy = approvedBy
@@ -247,7 +266,9 @@ class PurchaseOrderService(
         val je = journalEntryService.createJournalEntry(request, organizationId, approvedBy)
         journalEntryService.postJournalEntry(je.id, organizationId)
 
-        return purchaseOrderRepository.save(po)
+        val approved = purchaseOrderRepository.save(po)
+        auditPurchaseOrder(approved, AuditAction.PURCHASE_ORDER_APPROVED, oldValue, approvedBy)
+        return approved
     }
 
     @Transactional
@@ -261,6 +282,7 @@ class PurchaseOrderService(
         if (po.status != PurchaseOrderStatus.APPROVED && po.status != PurchaseOrderStatus.PARTIALLY_RECEIVED) {
             throw BusinessRuleException("Only approved or partially received purchase orders can be received")
         }
+        val oldValue = po.toAuditSnapshot()
 
         val byId = po.lines.associateBy { it.id }
         val requested =
@@ -300,8 +322,6 @@ class PurchaseOrderService(
             }
 
         val allReceived = updatedLines.all { it.receivedQuantity >= it.quantity }
-        po.lines.clear()
-        po.lines.addAll(updatedLines)
         po.status = if (allReceived) PurchaseOrderStatus.RECEIVED else PurchaseOrderStatus.PARTIALLY_RECEIVED
         po.receivedAt = LocalDateTime.now(ZoneOffset.UTC)
 
@@ -343,7 +363,9 @@ class PurchaseOrderService(
             journalEntryService.postJournalEntry(je.id, organizationId)
         }
 
-        return purchaseOrderRepository.save(po)
+        val received = purchaseOrderRepository.save(po)
+        auditPurchaseOrder(received, AuditAction.PURCHASE_ORDER_RECEIVED, oldValue, userId)
+        return received
     }
 
     @Transactional
@@ -357,6 +379,7 @@ class PurchaseOrderService(
         if (po.status != PurchaseOrderStatus.PARTIALLY_RECEIVED && po.status != PurchaseOrderStatus.RECEIVED) {
             throw BusinessRuleException("Purchase order must have received goods before billing")
         }
+        val oldValue = po.toAuditSnapshot()
 
         val byId = po.lines.associateBy { it.id }
         val requested =
@@ -413,9 +436,14 @@ class PurchaseOrderService(
                 organizationId,
                 createdBy,
             )
-        po.lines.clear()
-        po.lines.addAll(updatedLines)
-        purchaseOrderRepository.save(po)
+        val updated = purchaseOrderRepository.save(po)
+        auditPurchaseOrder(
+            purchaseOrder = updated,
+            action = AuditAction.PURCHASE_ORDER_BILL_GENERATED,
+            oldValue = oldValue,
+            actorId = createdBy,
+            additionalNewValue = mapOf("billId" to bill.id, "billNumber" to bill.billNumber),
+        )
         return bill
     }
 
@@ -585,13 +613,17 @@ class PurchaseOrderService(
     fun closePurchaseOrder(
         id: java.util.UUID,
         organizationId: java.util.UUID,
+        closedBy: java.util.UUID,
     ): PurchaseOrder {
         val po = getPurchaseOrder(id, organizationId)
         if (po.status != PurchaseOrderStatus.RECEIVED) {
             throw BusinessRuleException("Only received purchase orders can be closed")
         }
+        val oldValue = po.toAuditSnapshot()
         po.status = PurchaseOrderStatus.CLOSED
-        return purchaseOrderRepository.save(po)
+        val closed = purchaseOrderRepository.save(po)
+        auditPurchaseOrder(closed, AuditAction.PURCHASE_ORDER_CLOSED, oldValue, closedBy)
+        return closed
     }
 
     @Transactional
@@ -604,6 +636,7 @@ class PurchaseOrderService(
         if (po.status == PurchaseOrderStatus.CANCELLED || po.status == PurchaseOrderStatus.CLOSED) {
             throw BusinessRuleException("Closed or cancelled purchase orders cannot be cancelled")
         }
+        val oldValue = po.toAuditSnapshot()
         if (po.lines.any { it.billedQuantity.signum() > 0 }) {
             throw BusinessRuleException("Cannot cancel a purchase order that has generated bills; void the bills first")
         }
@@ -618,8 +651,71 @@ class PurchaseOrderService(
         }
         po.status = PurchaseOrderStatus.CANCELLED
         po.cancelledAt = LocalDateTime.now(ZoneOffset.UTC)
-        return purchaseOrderRepository.save(po)
+        val cancelled = purchaseOrderRepository.save(po)
+        auditPurchaseOrder(cancelled, AuditAction.PURCHASE_ORDER_CANCELLED, oldValue, userId)
+        return cancelled
     }
+
+    private fun auditPurchaseOrder(
+        purchaseOrder: PurchaseOrder,
+        action: AuditAction,
+        oldValue: Any?,
+        actorId: java.util.UUID,
+        additionalNewValue: Map<String, Any?> = emptyMap(),
+    ) {
+        val newValue = purchaseOrder.toAuditSnapshot() + additionalNewValue
+        auditService.logEvent(
+            organizationId = purchaseOrder.organizationId,
+            action = action.name,
+            category = AuditCategory.PROCUREMENT,
+            entityType = "PURCHASE_ORDER",
+            entityId = purchaseOrder.id.toString(),
+            oldValue = oldValue,
+            newValue = newValue,
+            actorId = actorId,
+        )
+    }
+
+    private fun PurchaseOrder.toAuditSnapshot(): Map<String, Any?> =
+        mapOf(
+            "id" to id,
+            "poNumber" to poNumber,
+            "vendorId" to vendorId,
+            "vendorName" to vendorName,
+            "warehouseId" to warehouseId,
+            "orderDate" to orderDate,
+            "expectedDate" to expectedDate,
+            "referenceNumber" to referenceNumber,
+            "organizationId" to organizationId,
+            "status" to status,
+            "currencyCode" to currencyCode,
+            "totalAmount" to totalAmount,
+            "createdBy" to createdBy,
+            "approvedBy" to approvedBy,
+            "approvedAt" to approvedAt,
+            "receivedAt" to receivedAt,
+            "cancelledAt" to cancelledAt,
+            "createdAt" to createdAt,
+            "updatedAt" to updatedAt,
+            "lines" to
+                lines.map { line ->
+                    mapOf(
+                        "id" to line.id,
+                        "lineNumber" to line.lineNumber,
+                        "productId" to line.productId,
+                        "productSku" to line.productSku,
+                        "productName" to line.productName,
+                        "accountId" to line.accountId,
+                        "costCenterId" to line.costCenterId,
+                        "quantity" to line.quantity,
+                        "unitCost" to line.unitCost,
+                        "lineTotal" to line.lineTotal,
+                        "receivedQuantity" to line.receivedQuantity,
+                        "billedQuantity" to line.billedQuantity,
+                        "description" to line.description,
+                    )
+                },
+        )
 
     private fun saveWithRetry(
         organizationId: java.util.UUID,

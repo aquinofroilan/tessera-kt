@@ -78,9 +78,11 @@ class PurchaseOrderController(
     @PreAuthorize("hasAuthority('procurement:write')")
     fun updatePurchaseOrder(
         @CurrentOrganizationId orgId: UUID,
+        @CurrentUserId userId: UUID,
         @PathVariable id: java.util.UUID,
         @Valid @RequestBody request: UpdatePurchaseOrderRequest,
-    ): ResponseEntity<Any> = ResponseEntity.ok(PurchaseOrderResponse.from(purchaseOrderService.updatePurchaseOrder(id, request, orgId)))
+    ): ResponseEntity<Any> =
+        ResponseEntity.ok(PurchaseOrderResponse.from(purchaseOrderService.updatePurchaseOrder(id, request, orgId, userId)))
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAuthority('procurement:approve')")
@@ -124,8 +126,12 @@ class PurchaseOrderController(
     @PreAuthorize("hasAuthority('procurement:write')")
     fun closePurchaseOrder(
         @CurrentOrganizationId orgId: UUID,
+        @CurrentUserId userId: UUID,
         @PathVariable id: java.util.UUID,
-    ): ResponseEntity<Any> = ResponseEntity.ok(PurchaseOrderResponse.from(purchaseOrderService.closePurchaseOrder(id, orgId)))
+    ): ResponseEntity<Any> {
+        val po = purchaseOrderService.closePurchaseOrder(id, orgId, userId)
+        return ResponseEntity.ok(PurchaseOrderResponse.from(po))
+    }
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAuthority('procurement:write')")

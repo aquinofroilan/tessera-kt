@@ -14,8 +14,11 @@ import com.aquinofroilan.tessera.domain.inventory.model.Warehouse
 import com.aquinofroilan.tessera.domain.inventory.service.ProductService
 import com.aquinofroilan.tessera.domain.inventory.service.StockMovementService
 import com.aquinofroilan.tessera.domain.inventory.service.WarehouseService
+import com.aquinofroilan.tessera.domain.organization.model.AuditAction
+import com.aquinofroilan.tessera.domain.organization.model.AuditCategory
 import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
+import com.aquinofroilan.tessera.domain.organization.service.OrganizationAuditService
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchLineRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.BillMatchRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.CreatePurchaseOrderLineRequest
@@ -40,6 +43,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
@@ -62,6 +66,7 @@ class PurchaseOrderServiceTest {
     private lateinit var journalEntryService: com.aquinofroilan.tessera.domain.finance.service.JournalEntryService
     private lateinit var organizationRepository: OrganizationRepository
     private lateinit var currencyService: CurrencyService
+    private lateinit var auditService: OrganizationAuditService
 
     private lateinit var service: PurchaseOrderService
 
@@ -84,6 +89,7 @@ class PurchaseOrderServiceTest {
         journalEntryService = mock(com.aquinofroilan.tessera.domain.finance.service.JournalEntryService::class.java)
         organizationRepository = mock(OrganizationRepository::class.java)
         currencyService = mock(CurrencyService::class.java)
+        auditService = mock(OrganizationAuditService::class.java)
         listOf("EUR", "PHP", "USD").forEach { code ->
             whenever(currencyService.getCurrency(code)).thenReturn(Currency(code, code, code, 2))
         }
@@ -165,6 +171,7 @@ class PurchaseOrderServiceTest {
                 journalEntryService,
                 organizationRepository,
                 currencyService,
+                auditService,
             )
     }
 
@@ -186,6 +193,26 @@ class PurchaseOrderServiceTest {
             ),
         currencyCode = currencyCode,
     )
+
+    private fun verifyPurchaseOrderAudit(
+        action: AuditAction,
+        purchaseOrder: PurchaseOrder,
+        actorId: java.util.UUID,
+    ) {
+        verify(auditService).logEvent(
+            organizationId = eq(orgId),
+            action = eq(action.name),
+            category = eq(AuditCategory.PROCUREMENT),
+            entityType = eq("PURCHASE_ORDER"),
+            entityId = eq(purchaseOrder.id.toString()),
+            oldValue = anyOrNull(),
+            newValue = anyOrNull(),
+            actorId = eq(actorId),
+            actorName = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+        )
+    }
 
     private fun updateRequest(
         po: PurchaseOrder,
@@ -219,6 +246,7 @@ class PurchaseOrderServiceTest {
         assertThat(po.lines.first().accountId).isEqualTo(productAccountId)
         assertThat(po.currencyCode).isEqualTo("PHP")
         assertThat(PurchaseOrderResponse.from(po).currencyCode).isEqualTo("PHP")
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CREATED, po, userId)
     }
 
     @Test
@@ -255,6 +283,7 @@ class PurchaseOrderServiceTest {
                         ),
                 ),
                 orgId,
+                userId,
             )
 
         assertThat(updated.id).isEqualTo(po.id)
@@ -272,6 +301,7 @@ class PurchaseOrderServiceTest {
         assertThat(updated.lines.last().lineNumber).isEqualTo(2)
         assertThat(updated.totalAmount).isEqualByComparingTo("34")
         verify(repository, times(2)).save(updated)
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_UPDATED, updated, userId)
     }
 
     @Test
@@ -284,6 +314,7 @@ class PurchaseOrderServiceTest {
                 po.id,
                 updateRequest(po),
                 orgId,
+                userId,
             )
         }.isInstanceOf(BusinessRuleException::class.java)
             .hasMessageContaining("Only draft purchase orders")
@@ -299,6 +330,7 @@ class PurchaseOrderServiceTest {
                 po.id,
                 updateRequest(po, lineId = java.util.UUID.randomUUID()),
                 orgId,
+                userId,
             )
         }.isInstanceOf(BusinessRuleException::class.java)
             .hasMessageContaining("does not belong to this purchase order")
@@ -390,6 +422,7 @@ class PurchaseOrderServiceTest {
         assertThat(captor.firstValue.lines).hasSize(2)
         assertThat(captor.firstValue.lines[0].accountId).isEqualTo(productAccountId)
         assertThat(captor.firstValue.lines[1].accountId).isEqualTo(encumbranceAccountId)
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_APPROVED, po, userId)
     }
 
     @Test
@@ -454,6 +487,7 @@ class PurchaseOrderServiceTest {
         val received = service.receivePurchaseOrder(approved.id, null, orgId, userId)
 
         assertThat(received.status).isEqualTo(PurchaseOrderStatus.RECEIVED)
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_RECEIVED, received, userId)
         verify(stockMovementService, times(1)).createMovement(
             argThat {
                 type == StockMovementType.RECEIPT &&
@@ -532,6 +566,18 @@ class PurchaseOrderServiceTest {
         assertThat(billReq.lines.first().accountId).isEqualTo(productAccountId)
         assertThat(billReq.lines.first().amount).isEqualByComparingTo("50")
         assertThat(billReq.currencyCode).isEqualTo("PHP")
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_BILL_GENERATED, received, userId)
+    }
+
+    @Test
+    fun `close records purchase order audit event`() {
+        val received = service.createPurchaseOrder(createRequest(), orgId, userId).apply { status = PurchaseOrderStatus.RECEIVED }
+        whenever(repository.findById(received.id)).thenReturn(Optional.of(received))
+
+        val closed = service.closePurchaseOrder(received.id, orgId, userId)
+
+        assertThat(closed.status).isEqualTo(PurchaseOrderStatus.CLOSED)
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CLOSED, closed, userId)
     }
 
     @Test
@@ -576,6 +622,7 @@ class PurchaseOrderServiceTest {
 
         assertThat(result.status).isEqualTo(PurchaseOrderStatus.CANCELLED)
         verify(stockMovementService).reverseByReference(eq("PO-${received.poNumber}"), eq(orgId), eq(userId))
+        verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_CANCELLED, result, userId)
     }
 
     @Test

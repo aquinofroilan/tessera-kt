@@ -190,7 +190,7 @@ data class PurchaseOrderResponse(
                 currencyCode = po.currencyCode,
                 status = po.status,
                 lines =
-                    po.lines.map { line ->
+                    po.lines.sortedBy { it.lineNumber }.map { line ->
                         PurchaseOrderLineResponse(
                             id = line.id,
                             lineNumber = line.lineNumber,
