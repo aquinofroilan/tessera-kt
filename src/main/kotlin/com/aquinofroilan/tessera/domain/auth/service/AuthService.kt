@@ -9,6 +9,7 @@ import com.aquinofroilan.tessera.domain.auth.model.RefreshToken
 import com.aquinofroilan.tessera.domain.auth.model.RoleAssignment
 import com.aquinofroilan.tessera.domain.auth.model.SessionToken
 import com.aquinofroilan.tessera.domain.auth.model.User
+import com.aquinofroilan.tessera.domain.auth.model.activeOrganizationIds
 import com.aquinofroilan.tessera.domain.auth.model.orgRoleNames
 import com.aquinofroilan.tessera.domain.auth.model.systemRoleNames
 import com.aquinofroilan.tessera.domain.auth.repository.PasswordResetTokenRepository
@@ -122,7 +123,11 @@ class AuthService(
         val accessTokenStr = generateToken()
         val expiryAt = LocalDateTime.now(ZoneOffset.UTC).plus(tokenValidityMs, ChronoUnit.MILLIS)
 
-        val orgId = user.organizationId
+        val activeOrganizationIds = user.activeOrganizationIds()
+        val orgId =
+            user.organizationId.takeIf { it in activeOrganizationIds }
+                ?: activeOrganizationIds.firstOrNull()
+                ?: throw AuthenticationException("User has no active organization membership")
         val sessionToken =
             SessionToken(
                 token = accessTokenStr,
@@ -181,6 +186,9 @@ class AuthService(
 
         val oldSession = sessionTokenRepository.findById(existing.sessionTokenId).orElse(null)
         val orgId = oldSession?.organizationId ?: user.organizationId
+        if (orgId !in user.activeOrganizationIds() && user.systemRoleNames().isEmpty()) {
+            throw AuthenticationException("Organization membership is inactive")
+        }
 
         val accessTokenStr = generateToken()
         val expiryAt = LocalDateTime.now(ZoneOffset.UTC).plus(tokenValidityMs, ChronoUnit.MILLIS)
@@ -411,10 +419,7 @@ class AuthService(
         user: User,
         currentOrgId: java.util.UUID,
     ): List<UserOrganizationResponse> {
-        val orgIds =
-            user.roleAssignments
-                .mapNotNull { it.organizationId }
-                .distinct()
+        val orgIds = user.activeOrganizationIds()
 
         val orgsById =
             organizationRepository

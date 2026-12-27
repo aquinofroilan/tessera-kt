@@ -5,6 +5,7 @@ import com.aquinofroilan.tessera.domain.auth.model.InvitationStatus
 import com.aquinofroilan.tessera.domain.auth.model.RoleAssignment
 import com.aquinofroilan.tessera.domain.auth.model.RoleLevel
 import com.aquinofroilan.tessera.domain.auth.model.User
+import com.aquinofroilan.tessera.domain.auth.model.orgRoleAssignments
 import com.aquinofroilan.tessera.domain.auth.repository.InvitationRepository
 import com.aquinofroilan.tessera.domain.auth.repository.RoleRepository
 import com.aquinofroilan.tessera.domain.auth.repository.UserRepository
@@ -34,6 +35,7 @@ class InvitationService(
     private val passwordEncoder: PasswordEncoder,
     @Value("\${security.invitation.expiration-hours:72}")
     private val invitationExpiryHours: Long,
+    private val roleAssignmentPolicy: OrganizationRoleAssignmentPolicy? = null,
 ) {
     @Transactional
     fun invite(
@@ -44,12 +46,18 @@ class InvitationService(
         val normalizedEmail = request.email.lowercase(Locale.ROOT)
 
         val role =
-            roleRepository.findByName(request.role).orElseThrow {
-                BusinessRuleException("Role '${request.role}' does not exist")
+            if (roleAssignmentPolicy != null) {
+                roleAssignmentPolicy.requireAssignableRole(inviter, activeOrgId, request.role)
+            } else {
+                val foundRole =
+                    roleRepository.findByName(request.role).orElseThrow {
+                        BusinessRuleException("Role '${request.role}' does not exist")
+                    }
+                if (foundRole.level != RoleLevel.ORGANIZATION) {
+                    throw BusinessRuleException("Cannot invite with system-level role")
+                }
+                foundRole
             }
-        if (role.level != RoleLevel.ORGANIZATION) {
-            throw BusinessRuleException("Cannot invite with system-level role")
-        }
 
         val existing =
             invitationRepository.findByEmailAndOrganizationIdAndStatus(
@@ -112,11 +120,12 @@ class InvitationService(
             jdbcTemplate.update(
                 """
                 UPDATE invitations
-                   SET status = 'ACCEPTED'
+                   SET status = 'ACCEPTED', accepted_at = ?
                  WHERE token_hash = ?
                    AND status = 'PENDING'
                    AND expiry_at > ?
                 """.trimIndent(),
+                now,
                 tokenHash,
                 now,
             )
@@ -131,19 +140,24 @@ class InvitationService(
         val existingUser = userRepository.findByEmail(accepted.email)
         if (existingUser.isPresent) {
             val user = existingUser.get()
-            val alreadyHasRole =
-                user.roleAssignments.any {
-                    it.role == accepted.role && it.organizationId == accepted.organizationId
-                }
-            if (alreadyHasRole) {
+            val matchingAssignment =
+                user.orgRoleAssignments(accepted.organizationId).firstOrNull { it.role == accepted.role }
+            if (matchingAssignment?.isActive == true) {
                 return user
             }
             user.roleAssignments =
-                user.roleAssignments +
-                RoleAssignment(
-                    role = accepted.role,
-                    organizationId = accepted.organizationId,
-                )
+                if (matchingAssignment != null) {
+                    user.roleAssignments.map { assignment ->
+                        if (assignment.id == matchingAssignment.id) assignment.isActive = true
+                        assignment
+                    }
+                } else {
+                    user.roleAssignments +
+                        RoleAssignment(
+                            role = accepted.role,
+                            organizationId = accepted.organizationId,
+                        )
+                }
             return userRepository.save(user)
         }
 
@@ -210,5 +224,11 @@ class InvitationService(
             organizationId,
             InvitationStatus.PENDING,
             LocalDateTime.now(ZoneOffset.UTC),
+        )
+
+    fun listAcceptedInvitations(organizationId: java.util.UUID): List<Invitation> =
+        invitationRepository.findByOrganizationIdAndStatusOrderByCreatedAtDesc(
+            organizationId,
+            InvitationStatus.ACCEPTED,
         )
 }

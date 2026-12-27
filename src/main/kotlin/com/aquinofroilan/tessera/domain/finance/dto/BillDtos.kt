@@ -1,11 +1,13 @@
 package com.aquinofroilan.tessera.domain.finance.dto
 
 import com.aquinofroilan.tessera.domain.finance.model.PaymentMethod
+import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Positive
+import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -28,6 +30,14 @@ data class CreateBillRequest(
     @field:NotEmpty(message = "At least one line item is required")
     @field:Valid
     val lines: List<BillLineRequest>,
+    @field:Size(max = 255)
+    val supplierInvoiceNumber: String? = null,
+)
+
+data class UpdateSupplierInvoiceNumberRequest(
+    @param:JsonProperty(value = "supplierInvoiceNumber", required = true)
+    @field:Size(max = 255)
+    val supplierInvoiceNumber: String?,
 )
 
 data class VoidBillRequest(
@@ -41,6 +51,13 @@ data class RecordPaymentRequest(
     val amount: BigDecimal,
     val paymentMethod: PaymentMethod,
     val referenceNumber: String? = null,
+    val fundingAccountId: java.util.UUID? = null,
+)
+
+data class BillFundingAccountResponse(
+    val id: java.util.UUID,
+    val code: String,
+    val name: String,
 )
 
 data class BillLineResponse(
@@ -81,6 +98,7 @@ data class BillResponse(
     val voidReason: String?,
     val createdAt: String?,
     val updatedAt: String?,
+    val supplierInvoiceNumber: String? = null,
 )
 
 data class BillSummaryResponse(
@@ -94,6 +112,7 @@ data class BillSummaryResponse(
     val taxAmount: BigDecimal,
     val amountPaid: BigDecimal,
     val currencyCode: String,
+    val supplierInvoiceNumber: String? = null,
 )
 
 data class BillPaymentResponse(
@@ -108,6 +127,7 @@ data class BillPaymentResponse(
     val journalEntryId: java.util.UUID?,
     val createdBy: java.util.UUID,
     val createdAt: String?,
+    val fundingAccountId: java.util.UUID? = null,
 )
 
 data class AgingBucket(
