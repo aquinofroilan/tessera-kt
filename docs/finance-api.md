@@ -78,6 +78,16 @@ Returns the updated bill. An attempt to change a bill that has left draft
 returns `400 Bad Request`. If the bill ID is unavailable in the active
 organization, the route returns `404 Not Found`.
 
+### `PUT /finance/ap/bills/{id}/tax-group`
+
+Sets the tax group for a draft vendor bill. Requires `ap:create` and
+`tax:read`. Use the ID of an active tax group in the current organization,
+or send `{"taxGroupId": null}` to clear the group.
+
+Returns the updated bill with tax and totals recalculated in bill currency
+and base currency. The group applies to the entire subtotal. Saving a
+group leaves the bill in draft. Approval posts the saved tax amount.
+
 ### `GET /finance/ap/bills/funding-accounts`
 
 Lists the ledger accounts that can fund a bill payment. Requires `ap:pay`.

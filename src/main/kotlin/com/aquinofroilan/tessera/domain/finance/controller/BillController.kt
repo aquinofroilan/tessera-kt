@@ -9,6 +9,7 @@ import com.aquinofroilan.tessera.domain.finance.dto.BillResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillSummaryResponse
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
+import com.aquinofroilan.tessera.domain.finance.dto.UpdateBillTaxGroupRequest
 import com.aquinofroilan.tessera.domain.finance.dto.UpdateSupplierInvoiceNumberRequest
 import com.aquinofroilan.tessera.domain.finance.dto.VoidBillRequest
 import com.aquinofroilan.tessera.domain.finance.model.Bill
@@ -95,6 +96,14 @@ class BillController(
         @Valid @RequestBody request: UpdateSupplierInvoiceNumberRequest,
     ): ResponseEntity<Any> =
         ResponseEntity.ok(billService.updateSupplierInvoiceNumber(id, orgId, request.supplierInvoiceNumber).toResponse())
+
+    @PutMapping("/{id}/tax-group")
+    @PreAuthorize("hasAuthority('ap:create') and hasAuthority('tax:read')")
+    fun updateTaxGroup(
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: UUID,
+        @RequestBody request: UpdateBillTaxGroupRequest,
+    ): ResponseEntity<Any> = ResponseEntity.ok(billService.updateTaxGroup(id, orgId, request.taxGroupId).toResponse())
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAuthority('ap:approve')")

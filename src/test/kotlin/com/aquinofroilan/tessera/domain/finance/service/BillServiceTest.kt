@@ -57,6 +57,8 @@ class BillServiceTest {
     @BeforeEach
     fun setup() {
         billRepository = mock(BillRepository::class.java)
+        val billId = java.util.UUID.fromString("479097cc-f290-3bdb-a7c2-238728591c3d")
+        `when`(billRepository.lockBill(billId, orgId)).thenReturn(billId)
         billPaymentRepository = mock(BillPaymentRepository::class.java)
         accountRepository = mock(AccountRepository::class.java)
         vendorService = mock(VendorService::class.java)
@@ -183,6 +185,33 @@ class BillServiceTest {
         assertThrows<BusinessRuleException> {
             billService.createBill(request, orgId, userId)
         }
+    }
+
+    @Test
+    fun `changing draft tax recalculates document and base currency totals`() {
+        val bill = createBill(totalAmount = BigDecimal("100.00"), exchangeRate = BigDecimal("0.5"))
+        val groupId = java.util.UUID.randomUUID()
+        `when`(billRepository.findById(bill.id)).thenReturn(Optional.of(bill))
+        `when`(taxGroupService.calculateTaxAmount(groupId, orgId, BigDecimal("100.00"))).thenReturn(BigDecimal("12.00"))
+
+        val updated = billService.updateTaxGroup(bill.id, orgId, groupId)
+        assertThat(updated.taxGroupId).isEqualTo(groupId)
+        assertThat(updated.totalAmount).isEqualByComparingTo("112.00")
+        assertThat(updated.baseCurrencyAmount).isEqualByComparingTo("56.00")
+        assertThat(updated.baseCurrencyTaxAmount).isEqualByComparingTo("6.00")
+
+        val cleared = billService.updateTaxGroup(bill.id, orgId, null)
+        assertThat(cleared.taxGroupId).isNull()
+        assertThat(cleared.taxAmount).isEqualByComparingTo("0.00")
+        assertThat(cleared.totalAmount).isEqualByComparingTo("100.00")
+    }
+
+    @Test
+    fun `changing tax on an approved bill is rejected`() {
+        val bill = createBill(status = BillStatus.APPROVED)
+        `when`(billRepository.findById(bill.id)).thenReturn(Optional.of(bill))
+
+        assertThrows<BusinessRuleException> { billService.updateTaxGroup(bill.id, orgId, null) }
     }
 
     @Test
