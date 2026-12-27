@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.exception
 
 import jakarta.servlet.http.HttpServletRequest
+import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.core.MethodParameter
 import org.springframework.dao.DataIntegrityViolationException
@@ -237,6 +238,12 @@ class GlobalExceptionHandler :
 
     private fun dataIntegrityDetail(exception: DataIntegrityViolationException): String {
         val causes = generateSequence<Throwable>(exception) { it.cause }.toList()
+        if (causes.filterIsInstance<ConstraintViolationException>().any {
+                it.constraintName == "bills_unique_supplier_invoice_number"
+            }
+        ) {
+            return "This supplier invoice number is already recorded for this supplier."
+        }
         val sqlState = causes.filterIsInstance<SQLException>().firstNotNullOfOrNull { it.sqlState }
 
         return when (sqlState) {

@@ -1,5 +1,7 @@
 package com.aquinofroilan.tessera.domain.inventory.service
 
+import com.aquinofroilan.tessera.domain.finance.model.AccountType
+import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.finance.service.TaxGroupService
 import com.aquinofroilan.tessera.domain.inventory.dto.CreateProductRequest
@@ -12,6 +14,7 @@ import com.aquinofroilan.tessera.domain.inventory.repository.StockOnHandReposito
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
+import com.aquinofroilan.tessera.util.CurrencyCodeNormalizer
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
@@ -28,6 +31,7 @@ class ProductService(
     private val taxGroupService: TaxGroupService,
     private val stockOnHandRepository: StockOnHandRepository,
     private val stockMovementRepository: StockMovementRepository,
+    private val accountRepository: AccountRepository,
 ) {
     @Transactional
     fun createProduct(
@@ -36,12 +40,14 @@ class ProductService(
     ): Product {
         val sku = requireNonBlankTrimmed(request.sku, "SKU")
         val name = requireNonBlankTrimmed(request.name, "Product name")
-        val priceCurrency = (request.priceCurrency ?: getBaseCurrency(organizationId)).uppercase()
+        val priceCurrency = CurrencyCodeNormalizer.normalize(request.priceCurrency ?: getBaseCurrency(organizationId))
         currencyService.getCurrency(priceCurrency)
 
         if (request.taxGroupId != null) {
             validateTaxGroup(request.taxGroupId, organizationId)
         }
+        val defaultPurchaseAccountId =
+            request.defaultPurchaseAccountId?.also { validatePurchaseAccount(it, organizationId) }
 
         val product =
             Product(
@@ -52,6 +58,7 @@ class ProductService(
                 imageUrl = request.imageUrl,
                 listPrice = request.listPrice,
                 priceCurrency = priceCurrency,
+                defaultPurchaseAccountId = defaultPurchaseAccountId,
                 taxGroupId = request.taxGroupId,
                 organizationId = organizationId,
                 isLotTracked = request.isLotTracked ?: false,
@@ -112,12 +119,18 @@ class ProductService(
         }
 
         val newCurrency =
-            request.priceCurrency?.uppercase()?.also { currencyService.getCurrency(it) }
+            request.priceCurrency?.let(CurrencyCodeNormalizer::normalize)?.also { currencyService.getCurrency(it) }
                 ?: existing.priceCurrency
 
         if (request.taxGroupId != null && request.taxGroupId != existing.taxGroupId) {
             validateTaxGroup(request.taxGroupId, organizationId)
         }
+        val newDefaultPurchaseAccountId =
+            if (request.defaultPurchaseAccountIdProvided) {
+                request.defaultPurchaseAccountId?.also { validatePurchaseAccount(it, organizationId) }
+            } else {
+                existing.defaultPurchaseAccountId
+            }
         if (request.categoryIdProvided) {
             request.categoryId?.let { validateCategory(it, organizationId) }
         }
@@ -134,6 +147,7 @@ class ProductService(
             imageUrl = request.imageUrl ?: existing.imageUrl
             listPrice = request.listPrice ?: existing.listPrice
             priceCurrency = newCurrency
+            defaultPurchaseAccountId = newDefaultPurchaseAccountId
             taxGroupId = request.taxGroupId ?: existing.taxGroupId
             if (request.isLotTracked != null) {
                 isLotTracked = request.isLotTracked
@@ -191,6 +205,25 @@ class ProductService(
         val group = taxGroupService.getTaxGroup(taxGroupId, organizationId)
         if (!group.isActive) {
             throw BusinessRuleException("Tax group '${group.code}' is inactive")
+        }
+    }
+
+    private fun validatePurchaseAccount(
+        accountId: UUID,
+        organizationId: UUID,
+    ) {
+        val account =
+            accountRepository.findById(accountId).orElseThrow {
+                ResourceNotFoundException("Purchase account not found")
+            }
+        if (account.organizationId != organizationId) {
+            throw ResourceNotFoundException("Purchase account not found")
+        }
+        if (!account.isActive) {
+            throw BusinessRuleException("Purchase account '${account.code}' is inactive")
+        }
+        if (account.type != AccountType.ASSET && account.type != AccountType.EXPENSE) {
+            throw BusinessRuleException("Product purchase account must be an asset or expense account")
         }
     }
 

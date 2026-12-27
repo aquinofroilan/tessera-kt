@@ -3,14 +3,14 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 plugins {
     kotlin("jvm") version "2.4.21"
     kotlin("plugin.spring") version "2.5.0"
-    kotlin("plugin.jpa") version "2.4.21"
+    kotlin("plugin.jpa") version "2.5.0"
     id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
 }
 
 group = "com.aquinofroilan"
-version = "2.0.0"
+version = "2.2.0"
 description = "Tessera an ERP System"
 
 java {
@@ -55,7 +55,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-mail")
     implementation("org.springframework.boot:spring-boot-health:4.2.0")
     implementation("org.aspectj:aspectjweaver")
-    implementation("io.github.cdimascio:dotenv-kotlin:6.5.1")
+    implementation("io.github.cdimascio:dotenv-kotlin:6.6.0")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-authorization-server")
     implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")

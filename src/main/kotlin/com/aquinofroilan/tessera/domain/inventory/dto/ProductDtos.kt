@@ -24,6 +24,7 @@ data class CreateProductRequest(
     @field:DecimalMin(value = "0.0", message = "List price must be zero or positive")
     val listPrice: BigDecimal,
     val priceCurrency: String? = null,
+    val defaultPurchaseAccountId: UUID? = null,
     val taxGroupId: java.util.UUID? = null,
     @param:JsonProperty("isLotTracked")
     @get:JsonProperty("isLotTracked")
@@ -73,6 +74,19 @@ class UpdateProductRequest(
         categoryId = value
         categoryIdProvided = true
     }
+
+    var defaultPurchaseAccountId: UUID? = null
+        private set
+
+    @get:JsonIgnore
+    var defaultPurchaseAccountIdProvided: Boolean = false
+        private set
+
+    @JsonSetter("defaultPurchaseAccountId")
+    fun assignDefaultPurchaseAccountId(value: UUID?) {
+        defaultPurchaseAccountId = value
+        defaultPurchaseAccountIdProvided = true
+    }
 }
 
 data class ProductResponse(
@@ -84,6 +98,7 @@ data class ProductResponse(
     val imageUrl: String?,
     val listPrice: BigDecimal,
     val priceCurrency: String,
+    val defaultPurchaseAccountId: UUID?,
     val taxGroupId: java.util.UUID?,
     val organizationId: java.util.UUID,
     @param:JsonProperty("isLotTracked")

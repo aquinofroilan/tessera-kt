@@ -6,6 +6,7 @@ import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
 import com.aquinofroilan.tessera.domain.finance.dto.VendorAgingResponse
 import com.aquinofroilan.tessera.domain.finance.model.Account
+import com.aquinofroilan.tessera.domain.finance.model.AccountType
 import com.aquinofroilan.tessera.domain.finance.model.Bill
 import com.aquinofroilan.tessera.domain.finance.model.BillLine
 import com.aquinofroilan.tessera.domain.finance.model.BillPayment
@@ -15,6 +16,7 @@ import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillPaymentRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillRepository
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.service.VendorService
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
@@ -47,9 +49,10 @@ class BillService(
         organizationId: java.util.UUID,
         createdBy: java.util.UUID,
     ): Bill {
+        val supplierInvoiceNumber = normalizeSupplierInvoiceNumber(request.supplierInvoiceNumber)
         val vendor = vendorService.getVendor(request.vendorId, organizationId)
-        if (!vendor.isActive) {
-            throw BusinessRuleException("Cannot create bill for inactive vendor")
+        if (vendor.status != VendorStatus.ACTIVE) {
+            throw BusinessRuleException("Cannot create bill for inactive or blocked vendor")
         }
 
         if (request.date.isAfter(request.dueDate)) {
@@ -84,9 +87,10 @@ class BillService(
         }
 
         val lines =
-            request.lines.map { lineReq ->
+            request.lines.mapIndexed { index, lineReq ->
                 val account = accounts.getValue(lineReq.accountId)
                 BillLine(
+                    lineNumber = index + 1,
                     accountId = account.id,
                     accountCode = account.code,
                     accountName = account.name,
@@ -122,6 +126,7 @@ class BillService(
                 date = request.date,
                 dueDate = request.dueDate,
                 referenceNumber = request.referenceNumber,
+                supplierInvoiceNumber = supplierInvoiceNumber,
                 taxGroupId = request.taxGroupId,
                 organizationId = organizationId,
                 lines = lines,
@@ -134,6 +139,34 @@ class BillService(
                 createdBy = createdBy,
             )
         }
+    }
+
+    @Transactional
+    fun updateSupplierInvoiceNumber(
+        billId: java.util.UUID,
+        organizationId: java.util.UUID,
+        supplierInvoiceNumber: String?,
+    ): Bill {
+        val updated =
+            billRepository.updateDraftSupplierInvoiceNumber(
+                billId,
+                organizationId,
+                normalizeSupplierInvoiceNumber(supplierInvoiceNumber),
+                LocalDateTime.now(ZoneOffset.UTC),
+            )
+        val bill = getBill(billId, organizationId)
+        if (updated == 0) {
+            throw BusinessRuleException("Supplier invoice numbers can only be changed on draft bills")
+        }
+        return bill
+    }
+
+    private fun normalizeSupplierInvoiceNumber(value: String?): String? {
+        val number = value?.trim() ?: return null
+        if (number.isEmpty() || number.length > 255) {
+            throw BusinessRuleException("Supplier invoice number must contain 1 to 255 characters")
+        }
+        return number
     }
 
     private fun getBaseCurrency(organizationId: java.util.UUID): String =
@@ -326,7 +359,11 @@ class BillService(
         }
 
         val apAccount = getApAccount(organizationId)
-        val cashAccount = cashAccountOverride ?: getCashAccount(organizationId)
+        val fundingAccount =
+            cashAccountOverride ?: request.fundingAccountId?.let { accountId ->
+                listFundingAccounts(organizationId).firstOrNull { it.id == accountId }
+                    ?: throw BusinessRuleException("Funding account must be an eligible cash or bank account in this organization")
+            } ?: getCashAccount(organizationId)
 
         val paymentId = java.util.UUID.ofEpochMillis(System.currentTimeMillis())
         val baseDecimals = currencyService.getCurrency(getBaseCurrency(organizationId)).decimalPlaces
@@ -355,9 +392,9 @@ class BillService(
                             description = "Payment - ${bill.vendorName}",
                         ),
                         JournalEntryLine(
-                            accountId = cashAccount.id,
-                            accountCode = cashAccount.code,
-                            accountName = cashAccount.name,
+                            accountId = fundingAccount.id,
+                            accountCode = fundingAccount.code,
+                            accountName = fundingAccount.name,
                             debit = BigDecimal.ZERO,
                             credit = paymentBaseAmount,
                             description = "Payment - ${bill.vendorName}",
@@ -379,6 +416,7 @@ class BillService(
                     paymentMethod = request.paymentMethod,
                     referenceNumber = request.referenceNumber,
                     journalEntryId = journalEntry.id,
+                    fundingAccount = fundingAccount,
                     organizationId = organizationId,
                     createdBy = createdBy,
                 ),
@@ -395,6 +433,9 @@ class BillService(
 
         return payment
     }
+
+    fun listFundingAccounts(organizationId: java.util.UUID): List<Account> =
+        accountRepository.findBillFundingAccounts(organizationId, AccountType.ASSET)
 
     fun getPayments(
         billId: java.util.UUID,

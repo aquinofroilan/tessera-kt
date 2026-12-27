@@ -51,6 +51,15 @@ class User(
 
 fun User.effectiveRoleNames(): List<String> = roleAssignments.map { it.role }.distinct()
 
-fun User.orgRoleNames(orgId: java.util.UUID): List<String> = roleAssignments.filter { it.organizationId == orgId }.map { it.role }
+fun User.orgRoleNames(orgId: java.util.UUID): List<String> =
+    roleAssignments.filter { it.organizationId == orgId && it.isActive }.map { it.role }
+
+fun User.orgRoleAssignments(orgId: java.util.UUID): List<RoleAssignment> = roleAssignments.filter { it.organizationId == orgId }
+
+fun User.activeOrganizationIds(): List<java.util.UUID> =
+    roleAssignments
+        .filter { it.organizationId != null && it.isActive }
+        .mapNotNull { it.organizationId }
+        .distinct()
 
 fun User.systemRoleNames(): List<String> = roleAssignments.filter { it.organizationId == null }.map { it.role }

@@ -1,7 +1,10 @@
 package com.aquinofroilan.tessera.domain.inventory.service
 
+import com.aquinofroilan.tessera.domain.finance.model.Account
+import com.aquinofroilan.tessera.domain.finance.model.AccountType
 import com.aquinofroilan.tessera.domain.finance.model.Currency
 import com.aquinofroilan.tessera.domain.finance.model.TaxGroup
+import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.service.CurrencyService
 import com.aquinofroilan.tessera.domain.finance.service.TaxGroupService
 import com.aquinofroilan.tessera.domain.inventory.dto.CreateProductRequest
@@ -35,6 +38,7 @@ class ProductServiceTest {
     private lateinit var taxGroupService: TaxGroupService
     private lateinit var stockOnHandRepository: StockOnHandRepository
     private lateinit var stockMovementRepository: StockMovementRepository
+    private lateinit var accountRepository: AccountRepository
 
     private val orgId = java.util.UUID.fromString("6c2f6004-070c-3d2d-9893-030d9211c19d")
     private val otherOrgId = java.util.UUID.fromString("8576b8f7-dd04-3e57-b849-081b3776f223")
@@ -48,6 +52,7 @@ class ProductServiceTest {
         taxGroupService = mock(TaxGroupService::class.java)
         stockOnHandRepository = mock(StockOnHandRepository::class.java)
         stockMovementRepository = mock(StockMovementRepository::class.java)
+        accountRepository = mock(AccountRepository::class.java)
         productService =
             ProductService(
                 productRepository,
@@ -57,6 +62,7 @@ class ProductServiceTest {
                 taxGroupService,
                 stockOnHandRepository,
                 stockMovementRepository,
+                accountRepository,
             )
     }
 
@@ -65,6 +71,7 @@ class ProductServiceTest {
         organizationId: java.util.UUID = orgId,
         isActive: Boolean = true,
         priceCurrency: String = "USD",
+        defaultPurchaseAccountId: java.util.UUID? = null,
     ) = Product(
         id = java.util.UUID.fromString("5bb2c240-6e9f-3a0e-8813-ed834a8c079f"),
         sku = sku,
@@ -74,6 +81,7 @@ class ProductServiceTest {
         imageUrl = "https://example.com/image.jpg",
         listPrice = BigDecimal("99.99"),
         priceCurrency = priceCurrency,
+        defaultPurchaseAccountId = defaultPurchaseAccountId,
         taxGroupId = java.util.UUID.fromString("e8092e91-5002-31da-a72f-782e3cddd45b"),
         organizationId = organizationId,
         isActive = isActive,
@@ -82,6 +90,27 @@ class ProductServiceTest {
     private fun mockCurrency(code: String = "USD") {
         `when`(currencyService.getCurrency(code))
             .thenReturn(Currency(code = code, name = "US Dollar", symbol = "$", decimalPlaces = 2))
+    }
+
+    private fun mockPurchaseAccount(
+        id: java.util.UUID,
+        organizationId: java.util.UUID = orgId,
+        type: AccountType = AccountType.EXPENSE,
+        isActive: Boolean = true,
+    ) {
+        `when`(accountRepository.findById(id))
+            .thenReturn(
+                Optional.of(
+                    Account(
+                        id = id,
+                        code = "6000",
+                        name = "Operating Expenses",
+                        type = type,
+                        organizationId = organizationId,
+                        isActive = isActive,
+                    ),
+                ),
+            )
     }
 
     private fun mockOrganization(
@@ -153,12 +182,54 @@ class ProductServiceTest {
                 sku = "WIDGET-001",
                 name = "Widget",
                 listPrice = BigDecimal("99.99"),
-                priceCurrency = "usd",
+                priceCurrency = " usd ",
             )
 
         val result = productService.createProduct(request, orgId)
 
         assertThat(result.priceCurrency).isEqualTo("USD")
+    }
+
+    @Test
+    fun `createProduct should validate and save the default purchase account`() {
+        val accountId = java.util.UUID.fromString("f7c06625-8f10-4f54-a5c6-81653a0bc102")
+        mockCurrency("USD")
+        mockPurchaseAccount(accountId)
+        `when`(productRepository.save(any<Product>())).thenAnswer { it.arguments[0] }
+
+        val result =
+            productService.createProduct(
+                CreateProductRequest(
+                    sku = "WIDGET-001",
+                    name = "Widget",
+                    listPrice = BigDecimal("99.99"),
+                    priceCurrency = "USD",
+                    defaultPurchaseAccountId = accountId,
+                ),
+                orgId,
+            )
+
+        assertThat(result.defaultPurchaseAccountId).isEqualTo(accountId)
+    }
+
+    @Test
+    fun `createProduct rejects a purchase account from another organization`() {
+        val accountId = java.util.UUID.fromString("f7c06625-8f10-4f54-a5c6-81653a0bc102")
+        mockCurrency("USD")
+        mockPurchaseAccount(accountId, organizationId = otherOrgId)
+
+        assertThrows<ResourceNotFoundException> {
+            productService.createProduct(
+                CreateProductRequest(
+                    sku = "WIDGET-001",
+                    name = "Widget",
+                    listPrice = BigDecimal("99.99"),
+                    priceCurrency = "USD",
+                    defaultPurchaseAccountId = accountId,
+                ),
+                orgId,
+            )
+        }
     }
 
     @Test
@@ -330,6 +401,24 @@ class ProductServiceTest {
 
         assertThat(result.name).isEqualTo("Updated Widget")
         assertThat(result.sku).isEqualTo("WIDGET-001") // unchanged
+    }
+
+    @Test
+    fun `updateProduct can set and clear default purchase account`() {
+        val productId = java.util.UUID.fromString("5bb2c240-6e9f-3a0e-8813-ed834a8c079f")
+        val accountId = java.util.UUID.fromString("f7c06625-8f10-4f54-a5c6-81653a0bc102")
+        val product = createMockProduct()
+        mockPurchaseAccount(accountId)
+        `when`(productRepository.findById(productId)).thenReturn(Optional.of(product))
+        `when`(productRepository.save(any<Product>())).thenAnswer { it.arguments[0] }
+
+        val setRequest = UpdateProductRequest().apply { assignDefaultPurchaseAccountId(accountId) }
+        val updated = productService.updateProduct(productId, setRequest, orgId)
+        assertThat(updated.defaultPurchaseAccountId).isEqualTo(accountId)
+
+        val clearRequest = UpdateProductRequest().apply { assignDefaultPurchaseAccountId(null) }
+        val cleared = productService.updateProduct(productId, clearRequest, orgId)
+        assertThat(cleared.defaultPurchaseAccountId).isNull()
     }
 
     @Test

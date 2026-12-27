@@ -1,5 +1,6 @@
 package com.aquinofroilan.tessera.domain.finance.dto
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.constraints.NotBlank
 
 data class CreateAccountRequest(
@@ -26,7 +27,11 @@ data class AccountResponse(
     val type: String,
     val parentId: java.util.UUID?,
     val organizationId: java.util.UUID,
+    @param:JsonProperty("isActive")
+    @get:JsonProperty("isActive")
     val isActive: Boolean,
+    @param:JsonProperty("isSystemAccount")
+    @get:JsonProperty("isSystemAccount")
     val isSystemAccount: Boolean,
     val createdAt: String?,
     val updatedAt: String?,

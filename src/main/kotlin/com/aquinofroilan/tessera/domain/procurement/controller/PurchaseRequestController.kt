@@ -4,10 +4,10 @@ import com.aquinofroilan.tessera.annotation.LogLevel
 import com.aquinofroilan.tessera.annotation.Loggable
 import com.aquinofroilan.tessera.domain.procurement.dto.ConvertPurchaseRequestRequest
 import com.aquinofroilan.tessera.domain.procurement.dto.CreatePurchaseRequestRequest
-import com.aquinofroilan.tessera.domain.procurement.dto.PurchaseOrderResponse
 import com.aquinofroilan.tessera.domain.procurement.dto.PurchaseRequestResponse
 import com.aquinofroilan.tessera.domain.procurement.dto.RejectPurchaseRequestRequest
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseRequestStatus
+import com.aquinofroilan.tessera.domain.procurement.service.PurchaseOrderResponseMapper
 import com.aquinofroilan.tessera.domain.procurement.service.PurchaseRequestService
 import com.aquinofroilan.tessera.security.AuthenticationContext
 import com.aquinofroilan.tessera.security.CurrentOrganizationId
@@ -30,6 +30,7 @@ import java.util.UUID
 @RequestMapping("/api/v1/procurement/purchase-requests")
 @Loggable(logParameters = false, logReturnValue = false, level = LogLevel.INFO)
 class PurchaseRequestController(
+    private val responses: PurchaseOrderResponseMapper,
     private val purchaseRequestService: PurchaseRequestService,
     private val authContext: AuthenticationContext,
 ) {
@@ -123,6 +124,6 @@ class PurchaseRequestController(
                 orgId,
                 userId,
             )
-        return ResponseEntity.status(HttpStatus.CREATED).body(PurchaseOrderResponse.from(po))
+        return ResponseEntity.status(HttpStatus.CREATED).body(responses.from(po))
     }
 }

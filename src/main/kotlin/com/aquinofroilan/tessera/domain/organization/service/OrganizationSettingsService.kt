@@ -8,11 +8,11 @@ import com.aquinofroilan.tessera.domain.organization.model.AuditCategory
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
+import com.aquinofroilan.tessera.util.CurrencyCodeNormalizer
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.ZoneId
-import java.util.Locale
 import java.util.Optional
 import java.util.UUID
 
@@ -76,7 +76,7 @@ class OrganizationSettingsService(
         }
 
         request.baseCurrency?.let {
-            val currencyCode = it.trim().uppercase(Locale.ROOT)
+            val currencyCode = CurrencyCodeNormalizer.normalize(it)
             if (currencyCode.length != 3) {
                 throw BusinessRuleException("Base currency must be a 3-letter ISO code")
             }

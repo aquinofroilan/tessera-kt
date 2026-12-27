@@ -2,12 +2,14 @@ package com.aquinofroilan.tessera.domain.finance.controller
 
 import com.aquinofroilan.tessera.annotation.LogLevel
 import com.aquinofroilan.tessera.annotation.Loggable
+import com.aquinofroilan.tessera.domain.finance.dto.BillFundingAccountResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillLineResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillPaymentResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillSummaryResponse
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
+import com.aquinofroilan.tessera.domain.finance.dto.UpdateSupplierInvoiceNumberRequest
 import com.aquinofroilan.tessera.domain.finance.dto.VoidBillRequest
 import com.aquinofroilan.tessera.domain.finance.model.Bill
 import com.aquinofroilan.tessera.domain.finance.model.BillPayment
@@ -23,6 +25,7 @@ import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -84,6 +87,15 @@ class BillController(
         return ResponseEntity.ok(bill.toResponse())
     }
 
+    @PutMapping("/{id}/supplier-invoice-number")
+    @PreAuthorize("hasAuthority('ap:create')")
+    fun updateSupplierInvoiceNumber(
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: UpdateSupplierInvoiceNumberRequest,
+    ): ResponseEntity<Any> =
+        ResponseEntity.ok(billService.updateSupplierInvoiceNumber(id, orgId, request.supplierInvoiceNumber).toResponse())
+
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAuthority('ap:approve')")
     fun approveBill(
@@ -106,6 +118,12 @@ class BillController(
         val bill = billService.voidBill(id, orgId, request.reason, userId)
         return ResponseEntity.ok(bill.toResponse())
     }
+
+    @GetMapping("/funding-accounts")
+    @PreAuthorize("hasAuthority('ap:pay')")
+    fun listFundingAccounts(
+        @CurrentOrganizationId orgId: UUID,
+    ): List<BillFundingAccountResponse> = billService.listFundingAccounts(orgId).map { BillFundingAccountResponse(it.id, it.code, it.name) }
 
     @PostMapping("/{id}/payments")
     @PreAuthorize("hasAuthority('ap:pay')")
@@ -148,6 +166,7 @@ class BillController(
             date = date.toString(),
             dueDate = dueDate.toString(),
             referenceNumber = referenceNumber,
+            supplierInvoiceNumber = supplierInvoiceNumber,
             taxGroupId = taxGroupId,
             organizationId = organizationId,
             status = status.name,
@@ -185,6 +204,7 @@ class BillController(
         BillSummaryResponse(
             id = id,
             billNumber = billNumber,
+            supplierInvoiceNumber = supplierInvoiceNumber,
             vendorName = vendorName,
             date = date.toString(),
             dueDate = dueDate.toString(),
@@ -206,6 +226,7 @@ class BillController(
             paymentMethod = paymentMethod.name,
             referenceNumber = referenceNumber,
             journalEntryId = journalEntryId,
+            fundingAccountId = fundingAccount?.id,
             createdBy = createdBy,
             createdAt = createdAt?.toString(),
         )

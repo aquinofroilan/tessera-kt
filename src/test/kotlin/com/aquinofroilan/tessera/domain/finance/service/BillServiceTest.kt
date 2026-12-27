@@ -20,6 +20,7 @@ import com.aquinofroilan.tessera.domain.finance.repository.BillRepository
 import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.domain.procurement.model.Vendor
+import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.service.VendorService
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import org.assertj.core.api.Assertions.assertThat
@@ -136,7 +137,7 @@ class BillServiceTest {
 
     @Test
     fun `create should reject inactive vendor`() {
-        val vendor = createVendor(isActive = false)
+        val vendor = createVendor(status = VendorStatus.INACTIVE)
         `when`(vendorService.getVendor(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"), orgId)).thenReturn(vendor)
 
         val request =
@@ -157,7 +158,31 @@ class BillServiceTest {
             assertThrows<BusinessRuleException> {
                 billService.createBill(request, orgId, userId)
             }
-        assertThat(exception.message).contains("inactive vendor")
+        assertThat(exception.message).contains("inactive or blocked vendor")
+    }
+
+    @Test
+    fun `create should reject blocked vendor`() {
+        val vendor = createVendor(status = VendorStatus.BLOCKED)
+        `when`(vendorService.getVendor(java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"), orgId)).thenReturn(vendor)
+
+        val request =
+            CreateBillRequest(
+                vendorId = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
+                date = LocalDate.of(2026, 3, 1),
+                dueDate = LocalDate.of(2026, 3, 31),
+                lines =
+                    listOf(
+                        BillLineRequest(
+                            accountId = java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"),
+                            amount = BigDecimal("100.00"),
+                        ),
+                    ),
+            )
+
+        assertThrows<BusinessRuleException> {
+            billService.createBill(request, orgId, userId)
+        }
     }
 
     @Test
@@ -500,14 +525,14 @@ class BillServiceTest {
 
     private fun createVendor(
         id: UUID = java.util.UUID.ofEpochMillis(System.currentTimeMillis()),
-        isActive: Boolean = true,
+        status: VendorStatus = VendorStatus.ACTIVE,
     ) = Vendor(
         id = id,
         name = "Acme Corp",
         contactName = "John",
         paymentTermDays = 30,
         organizationId = orgId,
-        isActive = isActive,
+        status = status,
     )
 
     private fun createAccount(

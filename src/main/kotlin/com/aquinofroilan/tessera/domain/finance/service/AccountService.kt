@@ -5,6 +5,9 @@ import com.aquinofroilan.tessera.domain.finance.dto.UpdateAccountRequest
 import com.aquinofroilan.tessera.domain.finance.model.Account
 import com.aquinofroilan.tessera.domain.finance.model.AccountType
 import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
+import com.aquinofroilan.tessera.domain.organization.model.AuditAction
+import com.aquinofroilan.tessera.domain.organization.model.AuditCategory
+import com.aquinofroilan.tessera.domain.organization.service.OrganizationAuditService
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.slf4j.LoggerFactory
@@ -16,6 +19,7 @@ import java.util.Locale
 @Service
 class AccountService(
     private val accountRepository: AccountRepository,
+    private val auditService: OrganizationAuditService,
 ) {
     private val log = LoggerFactory.getLogger(AccountService::class.java)
 
@@ -55,11 +59,14 @@ class AccountService(
                 parentId = request.parentId,
                 organizationId = organizationId,
             )
-        return try {
-            accountRepository.save(account)
-        } catch (e: DuplicateKeyException) {
-            throw BusinessRuleException("Account code '${request.code}' already exists in this organization", e)
-        }
+        val created =
+            try {
+                accountRepository.save(account)
+            } catch (e: DuplicateKeyException) {
+                throw BusinessRuleException("Account code '${request.code}' already exists in this organization", e)
+            }
+        auditAccount(created, AuditAction.ACCOUNT_CREATED, oldValue = null)
+        return created
     }
 
     @Transactional
@@ -79,11 +86,14 @@ class AccountService(
             throw BusinessRuleException("Account name must not be blank")
         }
 
+        val oldValue = account.toAuditSnapshot()
         account.apply {
             name = request.name ?: account.name
             description = request.description ?: account.description
         }
-        return accountRepository.save(account)
+        val updated = accountRepository.save(account)
+        auditAccount(updated, AuditAction.ACCOUNT_UPDATED, oldValue)
+        return updated
     }
 
     fun getAccount(
@@ -104,14 +114,38 @@ class AccountService(
         organizationId: java.util.UUID,
         type: AccountType? = null,
         parentId: java.util.UUID? = null,
+        activeOnly: Boolean = false,
     ): List<Account> =
         when {
-            type != null && parentId != null ->
+            type != null && parentId != null && activeOnly ->
                 accountRepository.findByOrganizationIdAndTypeAndParentIdAndIsActive(organizationId, type, parentId, true)
-            type != null -> accountRepository.findByOrganizationIdAndTypeAndIsActive(organizationId, type, true)
-            parentId != null -> accountRepository.findByOrganizationIdAndParentIdAndIsActive(organizationId, parentId, true)
-            else -> accountRepository.findByOrganizationIdAndIsActive(organizationId, true)
+            type != null && parentId != null -> accountRepository.findByOrganizationIdAndTypeAndParentId(organizationId, type, parentId)
+            type != null && activeOnly -> accountRepository.findByOrganizationIdAndTypeAndIsActive(organizationId, type, true)
+            type != null -> accountRepository.findByOrganizationIdAndType(organizationId, type)
+            parentId != null && activeOnly -> accountRepository.findByOrganizationIdAndParentIdAndIsActive(organizationId, parentId, true)
+            parentId != null -> accountRepository.findByOrganizationIdAndParentId(organizationId, parentId)
+            activeOnly -> accountRepository.findByOrganizationIdAndIsActive(organizationId, true)
+            else -> accountRepository.findByOrganizationId(organizationId)
         }
+
+    @Transactional
+    fun activateAccount(
+        accountId: java.util.UUID,
+        organizationId: java.util.UUID,
+    ): Account {
+        val account =
+            accountRepository.findById(accountId).orElseThrow {
+                ResourceNotFoundException("Account not found")
+            }
+        if (account.organizationId != organizationId) {
+            throw ResourceNotFoundException("Account not found")
+        }
+        val oldValue = account.toAuditSnapshot()
+        account.isActive = true
+        val activated = accountRepository.save(account)
+        auditAccount(activated, AuditAction.ACCOUNT_ACTIVATED, oldValue)
+        return activated
+    }
 
     @Transactional
     fun deleteAccount(
@@ -131,8 +165,10 @@ class AccountService(
         if (accountRepository.existsByOrganizationIdAndParentIdAndIsActive(organizationId, accountId, true)) {
             throw BusinessRuleException("Cannot delete account with child accounts")
         }
+        val oldValue = account.toAuditSnapshot()
         account.isActive = false
-        accountRepository.save(account)
+        val deactivated = accountRepository.save(account)
+        auditAccount(deactivated, AuditAction.ACCOUNT_DEACTIVATED, oldValue)
     }
 
     @Transactional
@@ -294,45 +330,85 @@ class AccountService(
                     organizationId = organizationId,
                     isSystemAccount = true,
                 ),
-            )
-        if (accountRepository.existsByOrganizationIdAndCode(organizationId, "1000")) {
-            seedMissingTaxAccounts(organizationId)
-            return
-        }
-        accountRepository.saveAll(defaults)
-        log.info("Seeded {} default accounts for org: {}", defaults.size, organizationId)
-    }
-
-    private fun seedMissingTaxAccounts(organizationId: java.util.UUID) {
-        val missing = mutableListOf<Account>()
-
-        if (!accountRepository.existsByOrganizationIdAndCode(organizationId, "2300")) {
-            missing.add(
                 Account(
-                    code = "2300",
-                    name = "Sales Tax Payable",
-                    type = AccountType.LIABILITY,
-                    organizationId = organizationId,
-                    isSystemAccount = true,
-                ),
-            )
-        }
-
-        if (!accountRepository.existsByOrganizationIdAndCode(organizationId, "2310")) {
-            missing.add(
-                Account(
-                    code = "2310",
-                    name = "Tax Input Credits",
+                    code = "1010",
+                    name = "Cash on Hand / Cash in Bank",
                     type = AccountType.ASSET,
                     organizationId = organizationId,
                     isSystemAccount = true,
                 ),
+                Account(
+                    code = "1400",
+                    name = "Input VAT / Tax Receivable",
+                    type = AccountType.ASSET,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
+                Account(
+                    code = "2150",
+                    name = "Inventory Received Not Invoiced (GR/IR)",
+                    type = AccountType.LIABILITY,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
+                Account(
+                    code = "2160",
+                    name = "Purchase Order Encumbrances",
+                    type = AccountType.LIABILITY,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
+                Account(
+                    code = "6000",
+                    name = "General & Operating Expenses",
+                    type = AccountType.EXPENSE,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
+                Account(
+                    code = "6100",
+                    name = "Equipment & Maintenance Expense",
+                    type = AccountType.EXPENSE,
+                    organizationId = organizationId,
+                    isSystemAccount = true,
+                ),
             )
-        }
-
+        val missing =
+            defaults.filterNot { account ->
+                accountRepository.existsByOrganizationIdAndCode(organizationId, account.code)
+            }
         if (missing.isNotEmpty()) {
             accountRepository.saveAll(missing)
-            log.info("Seeded missing tax accounts for existing org: {}", organizationId)
+            log.info("Seeded {} missing default accounts for org: {}", missing.size, organizationId)
         }
     }
+
+    private fun auditAccount(
+        account: Account,
+        action: AuditAction,
+        oldValue: Any?,
+    ) {
+        auditService.logEvent(
+            organizationId = account.organizationId,
+            action = action.name,
+            category = AuditCategory.FINANCE,
+            entityType = "ACCOUNT",
+            entityId = account.id.toString(),
+            oldValue = oldValue,
+            newValue = account.toAuditSnapshot(),
+        )
+    }
+
+    private fun Account.toAuditSnapshot(): Map<String, Any?> =
+        mapOf(
+            "id" to id,
+            "code" to code,
+            "name" to name,
+            "description" to description,
+            "type" to type.name,
+            "parentId" to parentId,
+            "organizationId" to organizationId,
+            "isActive" to isActive,
+            "isSystemAccount" to isSystemAccount,
+        )
 }
