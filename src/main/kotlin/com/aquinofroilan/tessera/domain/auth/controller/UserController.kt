@@ -37,18 +37,20 @@ class UserController(
                 else -> null
             } ?: return authenticationContext.unauthorized()
 
+        val currentRole =
+            user.roleAssignments
+                .filter { it.isActive && (it.organizationId == authenticationContext.organizationId() || it.organizationId == null) }
+                .map { it.role }
+                .firstOrNull()
+                ?: authenticationContext.roles().firstOrNull().orEmpty()
+
         return ResponseEntity.ok(
             CurrentUserResponse(
                 id = user.uuid.toString(),
                 email = user.email,
                 firstName = user.firstName,
                 lastName = user.lastName,
-                role =
-                    user.roleAssignments
-                        .filter { it.organizationId == authenticationContext.organizationId() || it.organizationId == null }
-                        .map { it.role }
-                        .firstOrNull()
-                        ?: authenticationContext.roles().firstOrNull().orEmpty(),
+                role = currentRole,
             ),
         )
     }

@@ -4,6 +4,7 @@ import com.aquinofroilan.tessera.domain.auth.dto.AuthResponse
 import com.aquinofroilan.tessera.domain.auth.model.LoginLinkToken
 import com.aquinofroilan.tessera.domain.auth.model.RefreshToken
 import com.aquinofroilan.tessera.domain.auth.model.SessionToken
+import com.aquinofroilan.tessera.domain.auth.model.activeOrganizationIds
 import com.aquinofroilan.tessera.domain.auth.model.orgRoleNames
 import com.aquinofroilan.tessera.domain.auth.model.systemRoleNames
 import com.aquinofroilan.tessera.domain.auth.repository.LoginLinkTokenRepository
@@ -105,7 +106,11 @@ class LoginLinkService(
 
         val accessTokenStr = tokenHasher.generate(32)
         val accessExpiryAt = LocalDateTime.now(ZoneOffset.UTC).plus(tokenValidityMs, ChronoUnit.MILLIS)
-        val orgId = user.organizationId
+        val activeOrganizationIds = user.activeOrganizationIds()
+        val orgId =
+            user.organizationId.takeIf { it in activeOrganizationIds }
+                ?: activeOrganizationIds.firstOrNull()
+                ?: throw AuthenticationException("User has no active organization membership")
         val savedSession =
             sessionTokenRepository.save(
                 SessionToken(
