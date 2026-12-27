@@ -372,6 +372,29 @@ invitation permission. Validation and acceptance are public.
 ]
 ```
 
+### `GET /auth/invitations/accepted`
+
+Returns accepted invitations for the authenticated user's active organization.
+Requires `invitation:read`. Acceptance history is retained separately from the
+pending invitation list.
+
+#### `200 OK` response
+
+```json
+[
+  {
+    "id": "0d4f0a08-d851-4938-8b38-5d11e2a68811",
+    "email": "new.user@example.com",
+    "role": "MEMBER",
+    "status": "ACCEPTED",
+    "invitedBy": "2f6d6c6d-8db0-4b2a-91da-6f9d1c8b3f3e",
+    "expiresAt": "2026-11-06T10:00:00",
+    "createdAt": "2026-10-30T10:00:00",
+    "acceptedAt": "2026-10-30T10:15:00"
+  }
+]
+```
+
 ### `POST /auth/invitations/validate`
 
 #### Request

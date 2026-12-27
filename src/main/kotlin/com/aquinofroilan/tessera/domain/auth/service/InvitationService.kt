@@ -120,11 +120,12 @@ class InvitationService(
             jdbcTemplate.update(
                 """
                 UPDATE invitations
-                   SET status = 'ACCEPTED'
+                   SET status = 'ACCEPTED', accepted_at = ?
                  WHERE token_hash = ?
                    AND status = 'PENDING'
                    AND expiry_at > ?
                 """.trimIndent(),
+                now,
                 tokenHash,
                 now,
             )
@@ -223,5 +224,11 @@ class InvitationService(
             organizationId,
             InvitationStatus.PENDING,
             LocalDateTime.now(ZoneOffset.UTC),
+        )
+
+    fun listAcceptedInvitations(organizationId: java.util.UUID): List<Invitation> =
+        invitationRepository.findByOrganizationIdAndStatusOrderByCreatedAtDesc(
+            organizationId,
+            InvitationStatus.ACCEPTED,
         )
 }

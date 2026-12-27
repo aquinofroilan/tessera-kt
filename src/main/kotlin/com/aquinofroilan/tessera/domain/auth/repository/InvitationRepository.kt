@@ -17,6 +17,11 @@ interface InvitationRepository : JpaRepository<Invitation, java.util.UUID> {
         expiryAt: LocalDateTime,
     ): List<Invitation>
 
+    fun findByOrganizationIdAndStatusOrderByCreatedAtDesc(
+        organizationId: java.util.UUID,
+        status: InvitationStatus,
+    ): List<Invitation>
+
     fun findByEmailAndOrganizationIdAndStatusAndExpiryAtAfter(
         email: String,
         organizationId: java.util.UUID,
