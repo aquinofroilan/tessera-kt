@@ -43,4 +43,5 @@ data class InvitationResponse(
     val invitedBy: java.util.UUID,
     val expiresAt: String,
     val createdAt: String?,
+    val acceptedAt: String? = null,
 )

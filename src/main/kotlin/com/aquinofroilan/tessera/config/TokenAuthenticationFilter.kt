@@ -67,7 +67,7 @@ class TokenAuthenticationFilter(
                         val activeOrgId = sessionToken.organizationId ?: user.organizationId
                         val activeRoleAssignments =
                             user.roleAssignments.filter {
-                                it.organizationId == activeOrgId || it.organizationId == null
+                                (it.organizationId == activeOrgId && it.isActive) || it.organizationId == null
                             }
                         val roleAuthorities =
                             activeRoleAssignments

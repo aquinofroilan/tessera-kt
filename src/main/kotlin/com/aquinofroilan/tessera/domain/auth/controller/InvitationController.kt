@@ -49,17 +49,17 @@ class InvitationController(
         val (_, sessionContext) = extractUserAndContext() ?: return authContext.unauthorized()
 
         val invitations =
-            invitationService.listInvitations(sessionContext.organizationId).map { invitation ->
-                InvitationResponse(
-                    id = invitation.id,
-                    email = invitation.email,
-                    role = invitation.role,
-                    status = invitation.status.name,
-                    invitedBy = invitation.invitedBy,
-                    expiresAt = invitation.expiryAt.toString(),
-                    createdAt = invitation.createdAt?.toString(),
-                )
-            }
+            invitationService.listInvitations(sessionContext.organizationId).map(::toResponse)
+        return ResponseEntity.ok(invitations)
+    }
+
+    @GetMapping("/accepted")
+    @PreAuthorize("hasAuthority('invitation:read')")
+    fun listAcceptedInvitations(): ResponseEntity<Any> {
+        val (_, sessionContext) = extractUserAndContext() ?: return authContext.unauthorized()
+
+        val invitations =
+            invitationService.listAcceptedInvitations(sessionContext.organizationId).map(::toResponse)
         return ResponseEntity.ok(invitations)
     }
 
@@ -96,4 +96,16 @@ class InvitationController(
         val sessionContext = authentication.details as? SessionContext ?: return null
         return user to sessionContext
     }
+
+    private fun toResponse(invitation: com.aquinofroilan.tessera.domain.auth.model.Invitation) =
+        InvitationResponse(
+            id = invitation.id,
+            email = invitation.email,
+            role = invitation.role,
+            status = invitation.status.name,
+            invitedBy = invitation.invitedBy,
+            expiresAt = invitation.expiryAt.toString(),
+            createdAt = invitation.createdAt?.toString(),
+            acceptedAt = invitation.acceptedAt?.toString(),
+        )
 }

@@ -2,6 +2,7 @@ package com.aquinofroilan.tessera.domain.auth.service
 
 import com.aquinofroilan.tessera.domain.auth.model.LoginLinkToken
 import com.aquinofroilan.tessera.domain.auth.model.RefreshToken
+import com.aquinofroilan.tessera.domain.auth.model.RoleAssignment
 import com.aquinofroilan.tessera.domain.auth.model.SessionToken
 import com.aquinofroilan.tessera.domain.auth.model.User
 import com.aquinofroilan.tessera.domain.auth.repository.LoginLinkTokenRepository
@@ -168,5 +169,6 @@ class LoginLinkServiceTest {
             passwordHash = "ignored",
             organizationId = orgId,
             isActive = isActive,
+            roleAssignments = listOf(RoleAssignment(role = "MEMBER", organizationId = orgId)),
         )
 }

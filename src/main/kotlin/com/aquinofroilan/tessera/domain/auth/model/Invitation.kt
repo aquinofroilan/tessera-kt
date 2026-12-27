@@ -38,6 +38,8 @@ class Invitation(
     var status: InvitationStatus = InvitationStatus.PENDING,
     @Column(name = "expiry_at")
     var expiryAt: LocalDateTime,
+    @Column(name = "accepted_at")
+    var acceptedAt: LocalDateTime? = null,
     @CreatedDate
     @Column(name = "created_at")
     var createdAt: LocalDateTime? = null,
