@@ -85,9 +85,10 @@ class BillService(
         }
 
         val lines =
-            request.lines.map { lineReq ->
+            request.lines.mapIndexed { index, lineReq ->
                 val account = accounts.getValue(lineReq.accountId)
                 BillLine(
+                    lineNumber = index + 1,
                     accountId = account.id,
                     accountCode = account.code,
                     accountName = account.name,
