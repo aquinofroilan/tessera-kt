@@ -128,7 +128,13 @@ class PurchaseOrderController(
         @Valid @RequestBody(required = false) request: GenerateBillRequest?,
     ): ResponseEntity<Any> {
         val bill = purchaseOrderService.generateBill(id, request, orgId, userId)
-        return ResponseEntity.status(HttpStatus.CREATED).body(mapOf("billId" to bill.id, "billNumber" to bill.billNumber))
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+            mapOf(
+                "billId" to bill.id,
+                "billNumber" to bill.billNumber,
+                "supplierInvoiceNumber" to bill.supplierInvoiceNumber,
+            ),
+        )
     }
 
     @PostMapping("/{id}/close")

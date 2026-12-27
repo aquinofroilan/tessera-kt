@@ -106,6 +106,8 @@ data class GenerateBillLine(
 data class GenerateBillRequest(
     @field:Valid
     val lines: List<GenerateBillLine>? = null,
+    @field:Size(max = 255)
+    val supplierInvoiceNumber: String? = null,
 )
 
 enum class MatchStatus {

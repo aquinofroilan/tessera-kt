@@ -48,6 +48,7 @@ class BillService(
         organizationId: java.util.UUID,
         createdBy: java.util.UUID,
     ): Bill {
+        val supplierInvoiceNumber = normalizeSupplierInvoiceNumber(request.supplierInvoiceNumber)
         val vendor = vendorService.getVendor(request.vendorId, organizationId)
         if (vendor.status != VendorStatus.ACTIVE) {
             throw BusinessRuleException("Cannot create bill for inactive or blocked vendor")
@@ -124,6 +125,7 @@ class BillService(
                 date = request.date,
                 dueDate = request.dueDate,
                 referenceNumber = request.referenceNumber,
+                supplierInvoiceNumber = supplierInvoiceNumber,
                 taxGroupId = request.taxGroupId,
                 organizationId = organizationId,
                 lines = lines,
@@ -136,6 +138,34 @@ class BillService(
                 createdBy = createdBy,
             )
         }
+    }
+
+    @Transactional
+    fun updateSupplierInvoiceNumber(
+        billId: java.util.UUID,
+        organizationId: java.util.UUID,
+        supplierInvoiceNumber: String?,
+    ): Bill {
+        val updated =
+            billRepository.updateDraftSupplierInvoiceNumber(
+                billId,
+                organizationId,
+                normalizeSupplierInvoiceNumber(supplierInvoiceNumber),
+                LocalDateTime.now(ZoneOffset.UTC),
+            )
+        val bill = getBill(billId, organizationId)
+        if (updated == 0) {
+            throw BusinessRuleException("Supplier invoice numbers can only be changed on draft bills")
+        }
+        return bill
+    }
+
+    private fun normalizeSupplierInvoiceNumber(value: String?): String? {
+        val number = value?.trim() ?: return null
+        if (number.isEmpty() || number.length > 255) {
+            throw BusinessRuleException("Supplier invoice number must contain 1 to 255 characters")
+        }
+        return number
     }
 
     private fun getBaseCurrency(organizationId: java.util.UUID): String =

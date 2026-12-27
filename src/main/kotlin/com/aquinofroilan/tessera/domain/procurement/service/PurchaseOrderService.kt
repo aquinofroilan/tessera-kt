@@ -475,6 +475,7 @@ class PurchaseOrderService(
                     date = today,
                     dueDate = today.plusDays(DEFAULT_BILL_TERM_DAYS),
                     referenceNumber = "PO-${po.poNumber}",
+                    supplierInvoiceNumber = request?.supplierInvoiceNumber,
                     currencyCode = po.currencyCode,
                     lines = billLines,
                 ),
