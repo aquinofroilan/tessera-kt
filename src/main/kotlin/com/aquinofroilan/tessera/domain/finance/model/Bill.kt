@@ -124,4 +124,7 @@ class Bill(
     @LastModifiedDate
     @Column(name = "updated_at")
     var updatedAt: LocalDateTime? = null,
+    // Changes go through the draft-only update, so other bill writes cannot overwrite the value.
+    @Column(name = "supplier_invoice_number", updatable = false, length = 255)
+    val supplierInvoiceNumber: String? = null,
 )

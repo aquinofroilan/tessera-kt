@@ -8,6 +8,7 @@ import com.aquinofroilan.tessera.domain.finance.dto.BillResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillSummaryResponse
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
+import com.aquinofroilan.tessera.domain.finance.dto.UpdateSupplierInvoiceNumberRequest
 import com.aquinofroilan.tessera.domain.finance.dto.VoidBillRequest
 import com.aquinofroilan.tessera.domain.finance.model.Bill
 import com.aquinofroilan.tessera.domain.finance.model.BillPayment
@@ -23,6 +24,7 @@ import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -83,6 +85,15 @@ class BillController(
         val bill = billService.getBill(id, orgId)
         return ResponseEntity.ok(bill.toResponse())
     }
+
+    @PutMapping("/{id}/supplier-invoice-number")
+    @PreAuthorize("hasAuthority('ap:create')")
+    fun updateSupplierInvoiceNumber(
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: UpdateSupplierInvoiceNumberRequest,
+    ): ResponseEntity<Any> =
+        ResponseEntity.ok(billService.updateSupplierInvoiceNumber(id, orgId, request.supplierInvoiceNumber).toResponse())
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAuthority('ap:approve')")
@@ -148,6 +159,7 @@ class BillController(
             date = date.toString(),
             dueDate = dueDate.toString(),
             referenceNumber = referenceNumber,
+            supplierInvoiceNumber = supplierInvoiceNumber,
             taxGroupId = taxGroupId,
             organizationId = organizationId,
             status = status.name,
@@ -185,6 +197,7 @@ class BillController(
         BillSummaryResponse(
             id = id,
             billNumber = billNumber,
+            supplierInvoiceNumber = supplierInvoiceNumber,
             vendorName = vendorName,
             date = date.toString(),
             dueDate = dueDate.toString(),
