@@ -44,4 +44,6 @@ class BillPayment(
     @CreatedDate
     @Column(name = "created_at")
     var createdAt: LocalDateTime? = null,
+    @Column(name = "funding_account_id", columnDefinition = "uuid")
+    val fundingAccountId: java.util.UUID? = null,
 )

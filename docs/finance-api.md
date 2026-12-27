@@ -77,3 +77,60 @@ Sets or clears the number on a draft bill. Requires `ap:create`.
 Returns the updated bill. An attempt to change a bill that has left draft
 returns `400 Bad Request`. If the bill ID is unavailable in the active
 organization, the route returns `404 Not Found`.
+
+### `GET /finance/ap/bills/funding-accounts`
+
+Lists the ledger accounts that can fund a bill payment. Requires `ap:pay`.
+The list includes active asset accounts with cash codes `1000` and `1010`,
+and active asset accounts linked to an active bank account in the same
+organization. Use the returned ledger account ID as `fundingAccountId`.
+
+#### `200 OK` response
+
+```json
+[
+  {
+    "id": "0d4f0a08-d851-4938-8b38-5d11e2a68811",
+    "code": "1000",
+    "name": "Cash"
+  }
+]
+```
+
+### `POST /finance/ap/bills/{id}/payments`
+
+Records a full or partial payment on an approved or partially paid bill.
+Requires `ap:pay`. The journal debits Accounts Payable and credits the
+funding account.
+
+#### Request
+
+```json
+{
+  "paymentDate": "2026-12-27",
+  "amount": 320,
+  "paymentMethod": "BANK_TRANSFER",
+  "referenceNumber": "BANK-2026-0042",
+  "fundingAccountId": "0d4f0a08-d851-4938-8b38-5d11e2a68811"
+}
+```
+
+| Field | Type | Required | Constraints |
+|---|---|---:|---|
+| `paymentDate` | date | Yes | Date the payment was made. |
+| `amount` | number | Yes | Positive amount in the bill currency, up to the outstanding balance. |
+| `paymentMethod` | string | Yes | `CASH`, `CHECK`, `BANK_TRANSFER`, `CREDIT_CARD`, or `OTHER`. |
+| `referenceNumber` | string or null | No | Bank transaction or check reference. |
+| `fundingAccountId` | UUID or null | No | Must be an eligible ledger account. Omit it to use the default cash account, code `1000`. |
+
+#### `201 Created` response
+
+Returns the payment with the actual `fundingAccountId` and its `journalEntryId`.
+An ineligible funding account returns `400 Bad Request`.
+
+### `GET /finance/ap/bills/{id}/payments`
+
+Returns the bill's payments. Requires `ap:read`. The `fundingAccountId` and
+`journalEntryId` identify the ledger account and journal used for each payment.
+Older payments may have a null funding account when it could not be identified
+from their journal.
