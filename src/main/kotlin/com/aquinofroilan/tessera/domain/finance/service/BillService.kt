@@ -6,6 +6,7 @@ import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
 import com.aquinofroilan.tessera.domain.finance.dto.VendorAgingResponse
 import com.aquinofroilan.tessera.domain.finance.model.Account
+import com.aquinofroilan.tessera.domain.finance.model.AccountType
 import com.aquinofroilan.tessera.domain.finance.model.Bill
 import com.aquinofroilan.tessera.domain.finance.model.BillLine
 import com.aquinofroilan.tessera.domain.finance.model.BillPayment
@@ -358,7 +359,11 @@ class BillService(
         }
 
         val apAccount = getApAccount(organizationId)
-        val cashAccount = cashAccountOverride ?: getCashAccount(organizationId)
+        val fundingAccount =
+            cashAccountOverride ?: request.fundingAccountId?.let { accountId ->
+                listFundingAccounts(organizationId).firstOrNull { it.id == accountId }
+                    ?: throw BusinessRuleException("Funding account must be an eligible cash or bank account in this organization")
+            } ?: getCashAccount(organizationId)
 
         val paymentId = java.util.UUID.ofEpochMillis(System.currentTimeMillis())
         val baseDecimals = currencyService.getCurrency(getBaseCurrency(organizationId)).decimalPlaces
@@ -387,9 +392,9 @@ class BillService(
                             description = "Payment - ${bill.vendorName}",
                         ),
                         JournalEntryLine(
-                            accountId = cashAccount.id,
-                            accountCode = cashAccount.code,
-                            accountName = cashAccount.name,
+                            accountId = fundingAccount.id,
+                            accountCode = fundingAccount.code,
+                            accountName = fundingAccount.name,
                             debit = BigDecimal.ZERO,
                             credit = paymentBaseAmount,
                             description = "Payment - ${bill.vendorName}",
@@ -411,6 +416,7 @@ class BillService(
                     paymentMethod = request.paymentMethod,
                     referenceNumber = request.referenceNumber,
                     journalEntryId = journalEntry.id,
+                    fundingAccount = fundingAccount,
                     organizationId = organizationId,
                     createdBy = createdBy,
                 ),
@@ -427,6 +433,9 @@ class BillService(
 
         return payment
     }
+
+    fun listFundingAccounts(organizationId: java.util.UUID): List<Account> =
+        accountRepository.findBillFundingAccounts(organizationId, AccountType.ASSET)
 
     fun getPayments(
         billId: java.util.UUID,

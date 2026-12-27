@@ -2,6 +2,7 @@ package com.aquinofroilan.tessera.domain.finance.controller
 
 import com.aquinofroilan.tessera.annotation.LogLevel
 import com.aquinofroilan.tessera.annotation.Loggable
+import com.aquinofroilan.tessera.domain.finance.dto.BillFundingAccountResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillLineResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillPaymentResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillResponse
@@ -118,6 +119,12 @@ class BillController(
         return ResponseEntity.ok(bill.toResponse())
     }
 
+    @GetMapping("/funding-accounts")
+    @PreAuthorize("hasAuthority('ap:pay')")
+    fun listFundingAccounts(
+        @CurrentOrganizationId orgId: UUID,
+    ): List<BillFundingAccountResponse> = billService.listFundingAccounts(orgId).map { BillFundingAccountResponse(it.id, it.code, it.name) }
+
     @PostMapping("/{id}/payments")
     @PreAuthorize("hasAuthority('ap:pay')")
     fun recordPayment(
@@ -219,6 +226,7 @@ class BillController(
             paymentMethod = paymentMethod.name,
             referenceNumber = referenceNumber,
             journalEntryId = journalEntryId,
+            fundingAccountId = fundingAccount?.id,
             createdBy = createdBy,
             createdAt = createdAt?.toString(),
         )

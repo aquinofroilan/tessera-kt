@@ -51,6 +51,13 @@ data class RecordPaymentRequest(
     val amount: BigDecimal,
     val paymentMethod: PaymentMethod,
     val referenceNumber: String? = null,
+    val fundingAccountId: java.util.UUID? = null,
+)
+
+data class BillFundingAccountResponse(
+    val id: java.util.UUID,
+    val code: String,
+    val name: String,
 )
 
 data class BillLineResponse(
@@ -120,6 +127,7 @@ data class BillPaymentResponse(
     val journalEntryId: java.util.UUID?,
     val createdBy: java.util.UUID,
     val createdAt: String?,
+    val fundingAccountId: java.util.UUID? = null,
 )
 
 data class AgingBucket(
