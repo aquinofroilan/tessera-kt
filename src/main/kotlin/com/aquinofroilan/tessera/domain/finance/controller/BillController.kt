@@ -226,7 +226,7 @@ class BillController(
             paymentMethod = paymentMethod.name,
             referenceNumber = referenceNumber,
             journalEntryId = journalEntryId,
-            fundingAccountId = fundingAccountId,
+            fundingAccountId = fundingAccount?.id,
             createdBy = createdBy,
             createdAt = createdAt?.toString(),
         )

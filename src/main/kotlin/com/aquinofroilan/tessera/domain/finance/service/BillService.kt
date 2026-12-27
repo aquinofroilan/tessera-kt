@@ -416,7 +416,7 @@ class BillService(
                     paymentMethod = request.paymentMethod,
                     referenceNumber = request.referenceNumber,
                     journalEntryId = journalEntry.id,
-                    fundingAccountId = fundingAccount.id,
+                    fundingAccount = fundingAccount,
                     organizationId = organizationId,
                     createdBy = createdBy,
                 ),
