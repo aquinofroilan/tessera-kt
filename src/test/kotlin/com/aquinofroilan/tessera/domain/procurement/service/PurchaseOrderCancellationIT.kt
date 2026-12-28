@@ -3,7 +3,10 @@ package com.aquinofroilan.tessera.domain.procurement.service
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.CreateJournalEntryRequest
 import com.aquinofroilan.tessera.domain.finance.dto.JournalEntryLineRequest
+import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
+import com.aquinofroilan.tessera.domain.finance.model.BillStatus
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntryType
+import com.aquinofroilan.tessera.domain.finance.model.PaymentMethod
 import com.aquinofroilan.tessera.domain.finance.service.BillService
 import com.aquinofroilan.tessera.domain.finance.service.JournalEntryService
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
@@ -211,6 +214,51 @@ class PurchaseOrderCancellationIT {
         val journal = entries.listJournalEntries(org).single { it.id == approved.journalEntryId }
         assertThat(journal.lines.single { it.accountCode == "2310" }.debit).isEqualByComparingTo("6.00")
         assertThat(journal.lines.single { it.accountCode == "2000" }.credit).isEqualByComparingTo("56.00")
+    }
+
+    @Test
+    fun `partial payment posts distinct journal lines and updates the saved bill`() {
+        val fundingAccountId = UUID.randomUUID()
+        jdbc.update(
+            """
+            INSERT INTO accounts (id, code, name, type, organization_id)
+            VALUES (?, '2000', 'Accounts Payable', 'LIABILITY', ?), (?, '1010', 'Bank', 'ASSET', ?)
+            """.trimIndent(),
+            UUID.randomUUID(),
+            org,
+            fundingAccountId,
+            org,
+        )
+        jdbc.update("UPDATE purchase_orders SET status = 'RECEIVED', received_at = current_timestamp WHERE id = ?", id)
+        jdbc.update("UPDATE purchase_order_lines SET received_quantity = quantity WHERE purchase_order_id = ?", id)
+        val generated = orders.generateBill(id, null, org, user)
+        bills.approveBill(generated.id, org, user)
+
+        val payment =
+            bills.recordPayment(
+                generated.id,
+                RecordPaymentRequest(
+                    paymentDate = LocalDate.now(),
+                    amount = BigDecimal("20.00"),
+                    paymentMethod = PaymentMethod.BANK_TRANSFER,
+                    referenceNumber = "TEST-TRANSFER",
+                    fundingAccountId = fundingAccountId,
+                ),
+                org,
+                user,
+            )
+
+        val refreshed = bills.getBill(generated.id, org)
+        assertThat(refreshed.status).isEqualTo(BillStatus.PARTIALLY_PAID)
+        assertThat(refreshed.amountPaid).isEqualByComparingTo("20.00")
+        assertThat(bills.getPayments(generated.id, org).single().referenceNumber).isEqualTo("TEST-TRANSFER")
+        val journal = entries.listJournalEntries(org).single { it.id == payment.journalEntryId }
+        val debit = journal.lines.single { it.lineNumber == 1 }
+        val credit = journal.lines.single { it.lineNumber == 2 }
+        assertThat(debit.accountCode).isEqualTo("2000")
+        assertThat(debit.debit).isEqualByComparingTo("20.00")
+        assertThat(credit.accountId).isEqualTo(fundingAccountId)
+        assertThat(credit.credit).isEqualByComparingTo("20.00")
     }
 
     @Test
