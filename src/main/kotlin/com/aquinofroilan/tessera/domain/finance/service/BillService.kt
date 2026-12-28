@@ -483,6 +483,7 @@ class BillService(
                 lines =
                     listOf(
                         JournalEntryLine(
+                            lineNumber = 1,
                             accountId = apAccount.id,
                             accountCode = apAccount.code,
                             accountName = apAccount.name,
@@ -491,6 +492,7 @@ class BillService(
                             description = "Payment - ${bill.vendorName}",
                         ),
                         JournalEntryLine(
+                            lineNumber = 2,
                             accountId = fundingAccount.id,
                             accountCode = fundingAccount.code,
                             accountName = fundingAccount.name,
