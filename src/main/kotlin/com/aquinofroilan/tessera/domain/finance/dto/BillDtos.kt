@@ -40,6 +40,11 @@ data class UpdateSupplierInvoiceNumberRequest(
     val supplierInvoiceNumber: String?,
 )
 
+data class UpdateBillTaxGroupRequest(
+    @param:JsonProperty(value = "taxGroupId", required = true)
+    val taxGroupId: java.util.UUID?,
+)
+
 data class VoidBillRequest(
     @field:NotBlank(message = "Void reason is required")
     val reason: String,

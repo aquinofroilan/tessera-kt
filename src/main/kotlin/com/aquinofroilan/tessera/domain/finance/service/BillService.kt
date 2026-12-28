@@ -161,6 +161,39 @@ class BillService(
         return bill
     }
 
+    @Transactional
+    fun updateTaxGroup(
+        billId: java.util.UUID,
+        organizationId: java.util.UUID,
+        taxGroupId: java.util.UUID?,
+    ): Bill {
+        val bill = getBillForUpdate(billId, organizationId)
+        if (bill.status != BillStatus.DRAFT) {
+            throw BusinessRuleException("Tax groups can only be changed on draft bills")
+        }
+
+        val subtotal = bill.totalAmount.subtract(bill.taxAmount)
+        val taxAmount = taxGroupService.calculateTaxAmount(taxGroupId, organizationId, subtotal)
+        val total = subtotal.add(taxAmount)
+        val baseDecimals = currencyService.getCurrency(getBaseCurrency(organizationId)).decimalPlaces
+        bill.taxGroupId = taxGroupId
+        bill.taxAmount = taxAmount
+        bill.totalAmount = total
+        bill.baseCurrencyAmount = total.multiply(bill.exchangeRate).setScale(baseDecimals, RoundingMode.HALF_UP)
+        bill.baseCurrencyTaxAmount = taxAmount.multiply(bill.exchangeRate).setScale(baseDecimals, RoundingMode.HALF_UP)
+        return bill
+    }
+
+    private fun getBillForUpdate(
+        billId: java.util.UUID,
+        organizationId: java.util.UUID,
+    ): Bill {
+        if (billRepository.lockBill(billId, organizationId) == null) {
+            throw ResourceNotFoundException("Bill not found")
+        }
+        return getBill(billId, organizationId)
+    }
+
     private fun normalizeSupplierInvoiceNumber(value: String?): String? {
         val number = value?.trim() ?: return null
         if (number.isEmpty() || number.length > 255) {
@@ -212,7 +245,7 @@ class BillService(
         organizationId: java.util.UUID,
         approvedBy: java.util.UUID,
     ): Bill {
-        val bill = getBill(billId, organizationId)
+        val bill = getBillForUpdate(billId, organizationId)
 
         if (bill.status != BillStatus.DRAFT) {
             throw BusinessRuleException("Only draft bills can be approved")
@@ -299,7 +332,7 @@ class BillService(
         reason: String,
         voidedBy: java.util.UUID,
     ): Bill {
-        val bill = getBill(billId, organizationId)
+        val bill = getBillForUpdate(billId, organizationId)
 
         if (bill.status == BillStatus.VOID) {
             throw BusinessRuleException("Bill is already voided")

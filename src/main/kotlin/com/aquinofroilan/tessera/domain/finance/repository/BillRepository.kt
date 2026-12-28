@@ -11,6 +11,15 @@ import java.time.LocalDateTime
 
 @Repository
 interface BillRepository : JpaRepository<Bill, java.util.UUID> {
+    @Query(
+        value = "SELECT id FROM bills WHERE id = :billId AND organization_id = :organizationId FOR UPDATE",
+        nativeQuery = true,
+    )
+    fun lockBill(
+        billId: java.util.UUID,
+        organizationId: java.util.UUID,
+    ): java.util.UUID?
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(
         value = """
