@@ -1,6 +1,8 @@
 package com.aquinofroilan.tessera.domain.organization.service
 
+import com.aquinofroilan.tessera.domain.finance.model.TaxGroup
 import com.aquinofroilan.tessera.domain.finance.repository.CurrencyRepository
+import com.aquinofroilan.tessera.domain.finance.service.TaxGroupService
 import com.aquinofroilan.tessera.domain.organization.dto.UpdateOrganizationSettingsRequest
 import com.aquinofroilan.tessera.domain.organization.model.InventoryCostingMethod
 import com.aquinofroilan.tessera.domain.organization.model.OrganizationStatus
@@ -10,6 +12,7 @@ import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -17,6 +20,7 @@ import org.junit.jupiter.api.assertThrows
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import org.mockito.kotlin.any
+import java.math.BigDecimal
 import java.time.LocalDateTime
 import java.util.Optional
 import java.util.UUID
@@ -24,6 +28,7 @@ import java.util.UUID
 class OrganizationSettingsServiceTest {
     private lateinit var organizationRepository: OrganizationRepository
     private lateinit var currencyRepository: CurrencyRepository
+    private lateinit var taxGroupService: TaxGroupService
     private lateinit var service: OrganizationSettingsService
 
     private val orgId = UUID.fromString("4abe9f6d-6df3-6e5c-953e-3695db9a5216")
@@ -32,7 +37,8 @@ class OrganizationSettingsServiceTest {
     fun setUp() {
         organizationRepository = mock(OrganizationRepository::class.java)
         currencyRepository = mock(CurrencyRepository::class.java)
-        service = OrganizationSettingsService(organizationRepository, currencyRepository)
+        taxGroupService = mock(TaxGroupService::class.java)
+        service = OrganizationSettingsService(organizationRepository, currencyRepository, taxGroupService)
     }
 
     private fun createOrg(): Organizations =
@@ -51,6 +57,31 @@ class OrganizationSettingsServiceTest {
             inventoryCostingMethod = InventoryCostingMethod.WEIGHTED_AVERAGE,
             inventoryGlPostingEnabled = false,
         )
+
+    @Test
+    fun `default tax group can be set retained and cleared`() {
+        val org = createOrg()
+        val group =
+            TaxGroup(
+                name = "Input",
+                code = "INPUT",
+                taxRateIds = emptyList(),
+                combinedRate = BigDecimal.TEN,
+                organizationId = orgId,
+            )
+        val request = UpdateOrganizationSettingsRequest().apply { defaultTaxGroupId = group.id }
+        `when`(organizationRepository.findById(orgId)).thenReturn(Optional.of(org))
+        `when`(organizationRepository.save(org)).thenReturn(org)
+        `when`(taxGroupService.getTaxGroup(group.id, orgId)).thenReturn(group)
+
+        assertEquals(group.id, service.updateSettings(orgId, request).defaultTaxGroupId)
+        assertEquals(group.id, service.updateSettings(orgId, UpdateOrganizationSettingsRequest()).defaultTaxGroupId)
+
+        group.isActive = false
+        assertThrows<BusinessRuleException> { service.updateSettings(orgId, request) }
+        request.defaultTaxGroupId = null
+        assertNull(service.updateSettings(orgId, request).defaultTaxGroupId)
+    }
 
     @Test
     fun `getSettings returns settings when org exists`() {

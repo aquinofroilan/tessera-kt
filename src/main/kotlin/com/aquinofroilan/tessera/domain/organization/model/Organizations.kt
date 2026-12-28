@@ -48,6 +48,8 @@ class Organizations(
     var createdAt: LocalDateTime = LocalDateTime.now(ZoneOffset.UTC),
     @Column(name = "is_active")
     var isActive: Boolean = true,
+    @Column(name = "default_tax_group_id", columnDefinition = "uuid")
+    var defaultTaxGroupId: UUID? = null,
 )
 
 enum class OrganizationStatus {

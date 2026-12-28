@@ -3,6 +3,7 @@ package com.aquinofroilan.tessera.domain.organization.dto
 import com.aquinofroilan.tessera.domain.organization.model.InventoryCostingMethod
 import com.aquinofroilan.tessera.domain.organization.model.OrganizationStatus
 import com.aquinofroilan.tessera.domain.organization.model.Organizations
+import com.fasterxml.jackson.annotation.JsonIgnore
 import jakarta.validation.constraints.Size
 import java.time.LocalDateTime
 import java.util.UUID
@@ -22,6 +23,7 @@ data class OrganizationSettingsResponse(
     val inventoryCostingMethod: InventoryCostingMethod,
     val inventoryGlPostingEnabled: Boolean,
     val createdAt: LocalDateTime,
+    val defaultTaxGroupId: UUID? = null,
 ) {
     companion object {
         fun from(org: Organizations): OrganizationSettingsResponse =
@@ -40,11 +42,12 @@ data class OrganizationSettingsResponse(
                 inventoryCostingMethod = org.inventoryCostingMethod,
                 inventoryGlPostingEnabled = org.inventoryGlPostingEnabled,
                 createdAt = org.createdAt,
+                defaultTaxGroupId = org.defaultTaxGroupId,
             )
     }
 }
 
-data class UpdateOrganizationSettingsRequest(
+class UpdateOrganizationSettingsRequest(
     val name: String? = null,
     val description: String? = null,
     val legalName: String? = null,
@@ -56,4 +59,14 @@ data class UpdateOrganizationSettingsRequest(
     val logoUrl: String? = null,
     val inventoryCostingMethod: InventoryCostingMethod? = null,
     val inventoryGlPostingEnabled: Boolean? = null,
-)
+) {
+    @get:JsonIgnore
+    var hasDefaultTaxGroupId: Boolean = false
+        private set
+
+    var defaultTaxGroupId: UUID? = null
+        set(value) {
+            field = value
+            hasDefaultTaxGroupId = true
+        }
+}

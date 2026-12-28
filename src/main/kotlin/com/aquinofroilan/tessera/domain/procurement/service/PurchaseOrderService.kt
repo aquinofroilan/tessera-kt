@@ -463,9 +463,8 @@ class PurchaseOrderService(
                         accountId = resolveStoredLinePurchaseAccount(line, vendor, organizationId, product),
                         amount = qty.multiply(unitCost),
                         description = "${line.productSku} - ${line.productName}",
-                        taxGroupId = product.taxGroupId,
                         purchaseOrderLineId = line.id,
-                    ),
+                    ).apply { product.taxGroupId?.let { taxGroupId = it } },
                 )
                 line.apply { billedQuantity = line.billedQuantity.add(qty) }
             }

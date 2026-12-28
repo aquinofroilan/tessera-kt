@@ -96,9 +96,17 @@ The response is the updated bill, including each line's ID, tax group,
 calculated tax, and source PO line ID when available.
 
 On creation, a line's `taxGroupId` overrides the request's default group.
-PO-generated drafts use the product tax group. Tax is rounded half up per line
+Omitting both fields uses the active organization default. An explicit
+`null` at either level suppresses the fallback for the affected lines.
+PO-generated drafts use the product tax group or the active organization
+default when the product has no group. Tax is rounded half up per line
 to the bill currency's decimal places. The line taxes are summed and the
 aggregate tax and total are converted and rounded to base currency.
+
+`GET /api/v1/organization/settings` returns `defaultTaxGroupId`.
+Send an active group ID in a settings `PUT` or `PATCH` to set the
+default, or send `null` to clear it. Omitting the field preserves the setting.
+If the configured group is later deactivated, new bills skip that fallback.
 
 Existing bills have null line tax amounts until explicitly edited as drafts.
 Their saved header totals and journal entries are preserved. The first line
