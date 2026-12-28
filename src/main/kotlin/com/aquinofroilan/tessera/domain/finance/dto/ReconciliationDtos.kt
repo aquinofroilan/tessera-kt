@@ -1,11 +1,11 @@
 package com.aquinofroilan.tessera.domain.finance.dto
 
-import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
 import java.math.BigDecimal
 import java.time.LocalDate
 
 data class ManualMatchRequest(
-    @field:NotBlank(message = "Journal entry ID is required")
+    @field:NotNull(message = "Journal entry ID is required")
     val journalEntryId: java.util.UUID,
 )
 
