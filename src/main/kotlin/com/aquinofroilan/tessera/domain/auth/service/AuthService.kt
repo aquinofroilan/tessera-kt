@@ -256,7 +256,6 @@ class AuthService(
         userRepository.save(user)
 
         sessionTokenRepository.deleteByUserId(user.uuid)
-        refreshTokenRepository.deleteByUserId(user.uuid)
     }
 
     @Transactional
@@ -318,7 +317,6 @@ class AuthService(
 
         passwordResetTokenRepository.deleteByUserId(user.uuid)
         sessionTokenRepository.deleteByUserId(user.uuid)
-        refreshTokenRepository.deleteByUserId(user.uuid)
     }
 
     fun listSessions(userId: java.util.UUID): List<SessionToken> =

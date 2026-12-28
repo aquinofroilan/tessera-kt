@@ -609,7 +609,6 @@ class AuthServiceTest {
         verify(userRepository).save(userCaptor.capture())
         assertThat(userCaptor.firstValue.passwordHash).isEqualTo("newEncodedPassword")
         verify(sessionTokenRepository).deleteByUserId(user.uuid)
-        verify(refreshTokenRepository).deleteByUserId(user.uuid)
     }
 
     @Test
@@ -690,7 +689,6 @@ class AuthServiceTest {
 
         verify(userRepository).save(any<User>())
         verify(sessionTokenRepository).deleteByUserId(user.uuid)
-        verify(refreshTokenRepository).deleteByUserId(user.uuid)
     }
 
     @Test
