@@ -198,6 +198,13 @@ class TaxGroupService(
         taxGroupId: java.util.UUID?,
         organizationId: java.util.UUID,
         baseAmount: BigDecimal,
+    ): BigDecimal = calculateTaxAmount(taxGroupId, organizationId, baseAmount, 2)
+
+    fun calculateTaxAmount(
+        taxGroupId: java.util.UUID?,
+        organizationId: java.util.UUID,
+        baseAmount: BigDecimal,
+        decimalPlaces: Int,
     ): BigDecimal {
         if (taxGroupId == null) return BigDecimal.ZERO
 
@@ -208,7 +215,7 @@ class TaxGroupService(
 
         return baseAmount
             .multiply(taxGroup.combinedRate)
-            .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+            .divide(BigDecimal("100"), decimalPlaces, RoundingMode.HALF_UP)
     }
 
     fun loadRatesByIds(ids: List<java.util.UUID>): List<TaxRate> = taxRateRepository.findAllById(ids)
