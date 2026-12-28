@@ -43,7 +43,7 @@ dependencies {
     implementation("com.github.librepdf:openpdf:3.0.6")
     implementation("com.posthog.java:posthog:1.2.0")
     implementation("org.springframework.boot:spring-boot-starter-rabbitmq")
-    implementation("org.jobrunr:jobrunr-spring-boot-4-starter:9.0.5")
+    implementation("org.jobrunr:jobrunr-spring-boot-4-starter:9.1.1")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
