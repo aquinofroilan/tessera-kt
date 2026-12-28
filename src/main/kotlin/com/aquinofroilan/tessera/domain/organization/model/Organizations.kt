@@ -1,9 +1,13 @@
 package com.aquinofroilan.tessera.domain.organization.model
 
+import com.aquinofroilan.tessera.domain.finance.model.TaxGroup
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityListeners
+import jakarta.persistence.FetchType
 import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.OneToOne
 import jakarta.persistence.Table
 import org.springframework.data.annotation.CreatedDate
 import org.springframework.data.jpa.domain.support.AuditingEntityListener
@@ -48,6 +52,9 @@ class Organizations(
     var createdAt: LocalDateTime = LocalDateTime.now(ZoneOffset.UTC),
     @Column(name = "is_active")
     var isActive: Boolean = true,
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "default_tax_group_id", unique = true)
+    var defaultTaxGroup: TaxGroup? = null,
 )
 
 enum class OrganizationStatus {

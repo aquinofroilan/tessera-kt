@@ -9,6 +9,8 @@ import com.aquinofroilan.tessera.domain.finance.dto.BillResponse
 import com.aquinofroilan.tessera.domain.finance.dto.BillSummaryResponse
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
+import com.aquinofroilan.tessera.domain.finance.dto.UpdateBillLineTaxGroupsRequest
+import com.aquinofroilan.tessera.domain.finance.dto.UpdateBillTaxGroupRequest
 import com.aquinofroilan.tessera.domain.finance.dto.UpdateSupplierInvoiceNumberRequest
 import com.aquinofroilan.tessera.domain.finance.dto.VoidBillRequest
 import com.aquinofroilan.tessera.domain.finance.model.Bill
@@ -96,6 +98,22 @@ class BillController(
     ): ResponseEntity<Any> =
         ResponseEntity.ok(billService.updateSupplierInvoiceNumber(id, orgId, request.supplierInvoiceNumber).toResponse())
 
+    @PutMapping("/{id}/tax-group")
+    @PreAuthorize("hasAuthority('ap:create') and hasAuthority('tax:read')")
+    fun updateTaxGroup(
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: UUID,
+        @RequestBody request: UpdateBillTaxGroupRequest,
+    ): ResponseEntity<Any> = ResponseEntity.ok(billService.updateTaxGroup(id, orgId, request.taxGroupId).toResponse())
+
+    @PutMapping("/{id}/line-tax-groups")
+    @PreAuthorize("hasAuthority('ap:create') and hasAuthority('tax:read')")
+    fun updateLineTaxGroups(
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: UpdateBillLineTaxGroupsRequest,
+    ): ResponseEntity<Any> = ResponseEntity.ok(billService.updateLineTaxGroups(id, orgId, request.lines).toResponse())
+
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAuthority('ap:approve')")
     fun approveBill(
@@ -173,6 +191,11 @@ class BillController(
             lines =
                 lines.map { line ->
                     BillLineResponse(
+                        id = line.id,
+                        lineNumber = line.lineNumber,
+                        taxGroupId = line.taxGroupId,
+                        taxAmount = line.taxAmount,
+                        purchaseOrderLineId = line.purchaseOrderLineId,
                         accountId = line.accountId,
                         accountCode = line.accountCode,
                         accountName = line.accountName,

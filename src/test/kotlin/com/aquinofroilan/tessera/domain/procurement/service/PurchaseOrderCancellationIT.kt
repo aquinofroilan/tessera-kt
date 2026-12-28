@@ -1,8 +1,10 @@
 package com.aquinofroilan.tessera.domain.procurement.service
 
+import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.CreateJournalEntryRequest
 import com.aquinofroilan.tessera.domain.finance.dto.JournalEntryLineRequest
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntryType
+import com.aquinofroilan.tessera.domain.finance.service.BillService
 import com.aquinofroilan.tessera.domain.finance.service.JournalEntryService
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import com.aquinofroilan.tessera.exception.BusinessRuleException
@@ -15,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -30,6 +33,12 @@ class PurchaseOrderCancellationIT {
 
     @Autowired
     private lateinit var orders: PurchaseOrderService
+
+    @Autowired
+    private lateinit var bills: BillService
+
+    @Autowired
+    private lateinit var objectMapper: ObjectMapper
 
     @Autowired
     private lateinit var entries: JournalEntryService
@@ -163,6 +172,89 @@ class PurchaseOrderCancellationIT {
         assertThat(closed.status).isEqualTo(PurchaseOrderStatus.CLOSED)
         assertThat(closed.lines.single().receivedQuantity).isEqualByComparingTo("1")
         assertThat(entries.listJournalEntries(org).map { it.id }).isEqualTo(before)
+    }
+
+    @Test
+    fun `generated bill saves product tax and approval posts the saved amount`() {
+        val group = UUID.randomUUID()
+        jdbc.update(
+            "INSERT INTO tax_groups (id, name, code, combined_rate, organization_id) VALUES (?, 'Input tax', 'INPUT', 12, ?)",
+            group,
+            org,
+        )
+        jdbc.update("UPDATE products SET tax_group_id = ? WHERE organization_id = ?", group, org)
+        jdbc.update(
+            """
+            INSERT INTO accounts (id, code, name, type, organization_id)
+            VALUES (?, '2000', 'Accounts Payable', 'LIABILITY', ?), (?, '2310', 'Input Tax', 'ASSET', ?)
+            """.trimIndent(),
+            UUID.randomUUID(),
+            org,
+            UUID.randomUUID(),
+            org,
+        )
+        jdbc.update("UPDATE purchase_orders SET status = 'RECEIVED', received_at = current_timestamp WHERE id = ?", id)
+        jdbc.update("UPDATE purchase_order_lines SET received_quantity = quantity WHERE purchase_order_id = ?", id)
+
+        val generated = orders.generateBill(id, null, org, user)
+        val saved = bills.getBill(generated.id, org)
+        val line = saved.lines.single()
+        val purchaseOrder = orders.getPurchaseOrder(id, org)
+        val sourceLineId = purchaseOrder.lines.single().id
+        assertThat(line.purchaseOrderLineId).isEqualTo(sourceLineId)
+        assertThat(line.taxGroupId).isEqualTo(group)
+        assertThat(line.taxAmount).isEqualByComparingTo("6.00")
+
+        jdbc.update("UPDATE tax_groups SET combined_rate = 15 WHERE id = ?", group)
+        val approved = bills.approveBill(saved.id, org, user)
+        assertThat(approved.totalAmount).isEqualByComparingTo("56.00")
+        val journal = entries.listJournalEntries(org).single { it.id == approved.journalEntryId }
+        assertThat(journal.lines.single { it.accountCode == "2310" }.debit).isEqualByComparingTo("6.00")
+        assertThat(journal.lines.single { it.accountCode == "2000" }.credit).isEqualByComparingTo("56.00")
+    }
+
+    @Test
+    fun `generated bill inherits the organization default when the product has no tax group`() {
+        val group = UUID.randomUUID()
+        jdbc.update(
+            "INSERT INTO tax_groups (id, name, code, combined_rate, organization_id) VALUES (?, 'Input tax', 'INPUT', 12, ?)",
+            group,
+            org,
+        )
+        jdbc.update("UPDATE organizations SET default_tax_group_id = ? WHERE uuid = ?", group, org)
+        jdbc.update("UPDATE purchase_orders SET status = 'RECEIVED', received_at = current_timestamp WHERE id = ?", id)
+        jdbc.update("UPDATE purchase_order_lines SET received_quantity = quantity WHERE purchase_order_id = ?", id)
+
+        val bill = orders.generateBill(id, null, org, user)
+
+        assertThat(bill.lines.single().taxGroupId).isEqualTo(group)
+        assertThat(bill.totalAmount).isEqualByComparingTo("56.00")
+    }
+
+    @Test
+    fun `bill request JSON distinguishes omission from explicit null at each level`() {
+        val accountId = UUID.randomUUID()
+        val vendorId = UUID.randomUUID()
+        val request =
+            objectMapper.readValue(
+                """
+                {
+                  "vendorId": "$vendorId", "date": "2026-01-01", "dueDate": "2026-01-02",
+                  "taxGroupId": null,
+                  "lines": [
+                    {"accountId": "$accountId", "amount": 10},
+                    {"accountId": "$accountId", "amount": 20, "taxGroupId": null}
+                  ]
+                }
+                """.trimIndent(),
+                CreateBillRequest::class.java,
+            )
+
+        assertThat(request.hasTaxGroupId).isTrue()
+        assertThat(request.taxGroupId).isNull()
+        assertThat(request.lines.first().hasTaxGroupId).isFalse()
+        assertThat(request.lines.last().hasTaxGroupId).isTrue()
+        assertThat(request.lines.last().taxGroupId).isNull()
     }
 
     @Test

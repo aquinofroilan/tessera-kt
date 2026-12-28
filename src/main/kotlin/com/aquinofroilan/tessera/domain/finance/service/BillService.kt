@@ -2,6 +2,7 @@ package com.aquinofroilan.tessera.domain.finance.service
 
 import com.aquinofroilan.tessera.domain.finance.dto.AgingBucket
 import com.aquinofroilan.tessera.domain.finance.dto.ApAgingReportResponse
+import com.aquinofroilan.tessera.domain.finance.dto.BillLineTaxGroupUpdate
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
 import com.aquinofroilan.tessera.domain.finance.dto.VendorAgingResponse
@@ -15,6 +16,7 @@ import com.aquinofroilan.tessera.domain.finance.model.JournalEntryLine
 import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillPaymentRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillRepository
+import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.service.VendorService
@@ -86,9 +88,22 @@ class BillService(
             }
         }
 
+        val organization = getOrganization(organizationId)
+        val baseCurrency = organization.baseCurrency
+        val docCurrency = request.currencyCode ?: baseCurrency
+        val docDecimals = currencyService.getCurrency(docCurrency).decimalPlaces
+        val organizationDefault by lazy {
+            organization.defaultTaxGroup?.takeIf { it.isActive }?.id
+        }
         val lines =
             request.lines.mapIndexed { index, lineReq ->
                 val account = accounts.getValue(lineReq.accountId)
+                val taxGroupId =
+                    when {
+                        lineReq.hasTaxGroupId -> lineReq.taxGroupId
+                        request.hasTaxGroupId -> request.taxGroupId
+                        else -> organizationDefault
+                    }
                 BillLine(
                     lineNumber = index + 1,
                     accountId = account.id,
@@ -96,18 +111,16 @@ class BillService(
                     accountName = account.name,
                     amount = lineReq.amount,
                     description = lineReq.description,
+                    taxGroupId = taxGroupId,
+                    taxAmount = calculateLineTax(taxGroupId, organizationId, lineReq.amount, docDecimals),
+                    purchaseOrderLineId = lineReq.purchaseOrderLineId,
                 )
             }
 
         val subtotalAmount = lines.fold(BigDecimal.ZERO) { sum, line -> sum.add(line.amount) }
-        val taxAmount = taxGroupService.calculateTaxAmount(request.taxGroupId, organizationId, subtotalAmount)
+        val taxAmount = lines.sumOf { requireNotNull(it.taxAmount) }
         val totalAmount = subtotalAmount.add(taxAmount)
 
-        val baseCurrency = getBaseCurrency(organizationId)
-        val docCurrency = request.currencyCode ?: baseCurrency
-        if (docCurrency != baseCurrency) {
-            currencyService.getCurrency(docCurrency)
-        }
         val exchangeRate =
             if (docCurrency == baseCurrency) {
                 BigDecimal.ONE
@@ -127,7 +140,7 @@ class BillService(
                 dueDate = request.dueDate,
                 referenceNumber = request.referenceNumber,
                 supplierInvoiceNumber = supplierInvoiceNumber,
-                taxGroupId = request.taxGroupId,
+                taxGroupId = uniformTaxGroup(lines),
                 organizationId = organizationId,
                 lines = lines,
                 totalAmount = totalAmount,
@@ -161,6 +174,88 @@ class BillService(
         return bill
     }
 
+    @Transactional
+    fun updateTaxGroup(
+        billId: java.util.UUID,
+        organizationId: java.util.UUID,
+        taxGroupId: java.util.UUID?,
+    ): Bill {
+        val bill = getBillForUpdate(billId, organizationId)
+        return applyLineTaxGroups(bill, bill.lines.associate { it.id to taxGroupId })
+    }
+
+    @Transactional
+    fun updateLineTaxGroups(
+        billId: java.util.UUID,
+        organizationId: java.util.UUID,
+        updates: List<BillLineTaxGroupUpdate>,
+    ): Bill {
+        val bill = getBillForUpdate(billId, organizationId)
+        val changes = updates.associate { it.lineId to it.taxGroupId }
+        if (changes.isEmpty() || changes.size != updates.size) {
+            throw BusinessRuleException("Supply at least one bill line and include each line only once")
+        }
+        if (!bill.lines.map { it.id }.containsAll(changes.keys)) {
+            throw BusinessRuleException("All tax updates must reference lines on this bill")
+        }
+        return applyLineTaxGroups(bill, changes)
+    }
+
+    private fun applyLineTaxGroups(
+        bill: Bill,
+        changes: Map<java.util.UUID, java.util.UUID?>,
+    ): Bill {
+        if (bill.status != BillStatus.DRAFT) {
+            throw BusinessRuleException("Tax groups can only be changed on draft bills")
+        }
+
+        val docDecimals = currencyService.getCurrency(bill.currencyCode).decimalPlaces
+        val recalcLines = bill.lines.filter { it.id in changes || it.taxAmount == null }
+        val recalculated =
+            recalcLines.map { line ->
+                val group = if (line.id in changes) changes[line.id] else bill.taxGroupId
+                Triple(line, group, calculateLineTax(group, bill.organizationId, line.amount, docDecimals))
+            }
+        for ((line, group, tax) in recalculated) {
+            line.taxGroupId = group
+            line.taxAmount = tax
+        }
+        val subtotal = bill.lines.sumOf { it.amount }
+        val taxAmount = bill.lines.sumOf { requireNotNull(it.taxAmount) }
+        val total = subtotal.add(taxAmount)
+        val baseDecimals = currencyService.getCurrency(getBaseCurrency(bill.organizationId)).decimalPlaces
+        bill.taxGroupId = uniformTaxGroup(bill.lines)
+        bill.taxAmount = taxAmount
+        bill.totalAmount = total
+        bill.baseCurrencyAmount = total.multiply(bill.exchangeRate).setScale(baseDecimals, RoundingMode.HALF_UP)
+        bill.baseCurrencyTaxAmount = taxAmount.multiply(bill.exchangeRate).setScale(baseDecimals, RoundingMode.HALF_UP)
+        return bill
+    }
+
+    private fun calculateLineTax(
+        groupId: java.util.UUID?,
+        organizationId: java.util.UUID,
+        amount: BigDecimal,
+        decimals: Int,
+    ): BigDecimal =
+        if (decimals == 2) {
+            taxGroupService.calculateTaxAmount(groupId, organizationId, amount)
+        } else {
+            taxGroupService.calculateTaxAmount(groupId, organizationId, amount, decimals)
+        }
+
+    private fun uniformTaxGroup(lines: List<BillLine>): java.util.UUID? = lines.map { it.taxGroupId }.distinct().singleOrNull()
+
+    private fun getBillForUpdate(
+        billId: java.util.UUID,
+        organizationId: java.util.UUID,
+    ): Bill {
+        if (billRepository.lockBill(billId, organizationId) == null) {
+            throw ResourceNotFoundException("Bill not found")
+        }
+        return getBill(billId, organizationId)
+    }
+
     private fun normalizeSupplierInvoiceNumber(value: String?): String? {
         val number = value?.trim() ?: return null
         if (number.isEmpty() || number.length > 255) {
@@ -169,12 +264,14 @@ class BillService(
         return number
     }
 
-    private fun getBaseCurrency(organizationId: java.util.UUID): String =
+    private fun getBaseCurrency(organizationId: java.util.UUID): String = getOrganization(organizationId).baseCurrency
+
+    private fun getOrganization(organizationId: java.util.UUID): Organizations =
         organizationRepository
             .findById(organizationId)
             .orElseThrow {
                 ResourceNotFoundException("Organization not found")
-            }.baseCurrency
+            }
 
     fun getBill(
         billId: java.util.UUID,
@@ -212,7 +309,7 @@ class BillService(
         organizationId: java.util.UUID,
         approvedBy: java.util.UUID,
     ): Bill {
-        val bill = getBill(billId, organizationId)
+        val bill = getBillForUpdate(billId, organizationId)
 
         if (bill.status != BillStatus.DRAFT) {
             throw BusinessRuleException("Only draft bills can be approved")
@@ -267,6 +364,8 @@ class BillService(
                     description = "AP - ${bill.vendorName} - ${bill.billNumber}",
                 )
 
+        journalLines.forEachIndexed { index, line -> line.lineNumber = index + 1 }
+
         val description =
             if (bill.currencyCode == baseCurrency) {
                 "Bill ${bill.billNumber} - ${bill.vendorName}"
@@ -299,7 +398,7 @@ class BillService(
         reason: String,
         voidedBy: java.util.UUID,
     ): Bill {
-        val bill = getBill(billId, organizationId)
+        val bill = getBillForUpdate(billId, organizationId)
 
         if (bill.status == BillStatus.VOID) {
             throw BusinessRuleException("Bill is already voided")

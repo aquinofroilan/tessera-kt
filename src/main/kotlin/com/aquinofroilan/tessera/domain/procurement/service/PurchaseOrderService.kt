@@ -457,12 +457,14 @@ class PurchaseOrderService(
                 }
                 val unitCost = overrideCost ?: line.unitCost
                 validatePriceWithinTolerance(line, unitCost)
+                val product = productService.getProduct(line.productId, organizationId)
                 billLines.add(
                     BillLineRequest(
-                        accountId = resolveStoredLinePurchaseAccount(line, vendor, organizationId),
+                        accountId = resolveStoredLinePurchaseAccount(line, vendor, organizationId, product),
                         amount = qty.multiply(unitCost),
                         description = "${line.productSku} - ${line.productName}",
-                    ),
+                        purchaseOrderLineId = line.id,
+                    ).apply { product.taxGroupId?.let { taxGroupId = it } },
                 )
                 line.apply { billedQuantity = line.billedQuantity.add(qty) }
             }
@@ -624,9 +626,10 @@ class PurchaseOrderService(
         line: PurchaseOrderLine,
         vendor: Vendor,
         organizationId: java.util.UUID,
+        product: Product? = null,
     ): java.util.UUID {
-        val product = if (line.accountId == null) productService.getProduct(line.productId, organizationId) else null
-        return resolveLinePurchaseAccount(line.accountId, product, vendor, organizationId)
+        val purchaseProduct = if (line.accountId == null) product ?: productService.getProduct(line.productId, organizationId) else null
+        return resolveLinePurchaseAccount(line.accountId, purchaseProduct, vendor, organizationId)
             .also { line.accountId = it }
     }
 

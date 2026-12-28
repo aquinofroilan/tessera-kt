@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.organization.service
 
 import com.aquinofroilan.tessera.domain.finance.repository.CurrencyRepository
+import com.aquinofroilan.tessera.domain.finance.service.TaxGroupService
 import com.aquinofroilan.tessera.domain.organization.dto.OrganizationSettingsResponse
 import com.aquinofroilan.tessera.domain.organization.dto.UpdateOrganizationSettingsRequest
 import com.aquinofroilan.tessera.domain.organization.model.AuditAction
@@ -20,6 +21,7 @@ import java.util.UUID
 class OrganizationSettingsService(
     private val organizationRepository: OrganizationRepository,
     private val currencyRepository: CurrencyRepository,
+    private val taxGroupService: TaxGroupService,
     @Autowired(required = false)
     private val auditService: Optional<OrganizationAuditService> = Optional.empty(),
 ) {
@@ -43,6 +45,14 @@ class OrganizationSettingsService(
             }
 
         val oldSettings = OrganizationSettingsResponse.from(org)
+
+        if (request.hasDefaultTaxGroupId) {
+            val taxGroup = request.defaultTaxGroupId?.let { taxGroupService.getTaxGroup(it, organizationId) }
+            if (taxGroup?.isActive == false) {
+                throw BusinessRuleException("The default tax group must be active")
+            }
+            org.defaultTaxGroup = taxGroup
+        }
 
         request.name?.let {
             val trimmedName = it.trim()

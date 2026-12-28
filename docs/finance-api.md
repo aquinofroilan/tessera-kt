@@ -78,6 +78,42 @@ Returns the updated bill. An attempt to change a bill that has left draft
 returns `400 Bad Request`. If the bill ID is unavailable in the active
 organization, the route returns `404 Not Found`.
 
+### `PUT /finance/ap/bills/{id}/tax-group`
+
+Applies the tax group to every line of a draft vendor bill. Requires `ap:create` and
+`tax:read`. Use the ID of an active tax group in the current organization,
+or send `{"taxGroupId": null}` to clear the group.
+
+Returns the updated bill with tax and totals recalculated in bill currency
+and base currency. Saving leaves the bill in draft. Approval posts the saved tax amount.
+
+### `PUT /finance/ap/bills/{id}/line-tax-groups`
+
+Updates one or more lines atomically. Requires `ap:create` and `tax:read`.
+Each entry in `lines` has a `lineId` and a `taxGroupId`. Send
+`taxGroupId: null` to clear tax on a line. Omitted lines keep their saved tax.
+The response is the updated bill, including each line's ID, tax group,
+calculated tax, and source PO line ID when available.
+
+On creation, a line's `taxGroupId` overrides the request's default group.
+Omitting both fields uses the active organization default. An explicit
+`null` at either level suppresses the fallback for the affected lines.
+PO-generated drafts use the product tax group or the active organization
+default when the product has no group. Tax is rounded half up per line
+to the bill currency's decimal places. The line taxes are summed and the
+aggregate tax and total are converted and rounded to base currency.
+
+`GET /api/v1/organization/settings` returns `defaultTaxGroupId`.
+Send an active group ID in a settings `PUT` or `PATCH` to set the
+default, or send `null` to clear it. Omitting the field preserves the setting.
+If the configured group is later deactivated, new bills skip that fallback.
+
+Existing bills have null line tax amounts until explicitly edited as drafts.
+Their saved header totals and journal entries are preserved. The first line
+tax edit recalculates legacy draft lines using the saved header group for
+lines omitted from the request. On bills with line tax, the response's header
+`taxGroupId` is populated when all lines share a group.
+
 ### `GET /finance/ap/bills/funding-accounts`
 
 Lists the ledger accounts that can fund a bill payment. Requires `ap:pay`.

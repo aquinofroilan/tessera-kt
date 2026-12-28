@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.finance.service
 
 import com.aquinofroilan.tessera.domain.finance.dto.BillLineRequest
+import com.aquinofroilan.tessera.domain.finance.dto.BillLineTaxGroupUpdate
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
 import com.aquinofroilan.tessera.domain.finance.model.Account
@@ -14,6 +15,7 @@ import com.aquinofroilan.tessera.domain.finance.model.JournalEntry
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntryLine
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntryStatus
 import com.aquinofroilan.tessera.domain.finance.model.PaymentMethod
+import com.aquinofroilan.tessera.domain.finance.model.TaxGroup
 import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillPaymentRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillRepository
@@ -57,6 +59,8 @@ class BillServiceTest {
     @BeforeEach
     fun setup() {
         billRepository = mock(BillRepository::class.java)
+        val billId = java.util.UUID.fromString("479097cc-f290-3bdb-a7c2-238728591c3d")
+        `when`(billRepository.lockBill(billId, orgId)).thenReturn(billId)
         billPaymentRepository = mock(BillPaymentRepository::class.java)
         accountRepository = mock(AccountRepository::class.java)
         vendorService = mock(VendorService::class.java)
@@ -183,6 +187,64 @@ class BillServiceTest {
         assertThrows<BusinessRuleException> {
             billService.createBill(request, orgId, userId)
         }
+    }
+
+    @Test
+    fun `changing draft tax recalculates document and base currency totals`() {
+        val bill = createBill(totalAmount = BigDecimal("100.00"), exchangeRate = BigDecimal("0.5"))
+        val groupId = java.util.UUID.randomUUID()
+        `when`(billRepository.findById(bill.id)).thenReturn(Optional.of(bill))
+        `when`(taxGroupService.calculateTaxAmount(groupId, orgId, BigDecimal("100.00"))).thenReturn(BigDecimal("12.00"))
+
+        val updated = billService.updateTaxGroup(bill.id, orgId, groupId)
+        assertThat(updated.taxGroupId).isEqualTo(groupId)
+        assertThat(updated.totalAmount).isEqualByComparingTo("112.00")
+        assertThat(updated.baseCurrencyAmount).isEqualByComparingTo("56.00")
+        assertThat(updated.baseCurrencyTaxAmount).isEqualByComparingTo("6.00")
+
+        val cleared = billService.updateTaxGroup(bill.id, orgId, null)
+        assertThat(cleared.taxGroupId).isNull()
+        assertThat(cleared.taxAmount).isEqualByComparingTo("0.00")
+        assertThat(cleared.totalAmount).isEqualByComparingTo("100.00")
+    }
+
+    @Test
+    fun `bulk tax update allows a line override without repricing another line`() {
+        val bill = createBill(totalAmount = BigDecimal("100.00"), exchangeRate = BigDecimal("0.5"))
+        val first = bill.lines.single()
+        first.amount = BigDecimal("40.00")
+        val second =
+            BillLine(
+                lineNumber = 2,
+                accountId = first.accountId,
+                accountCode = first.accountCode,
+                accountName = first.accountName,
+                amount = BigDecimal("60.00"),
+            )
+        bill.lines += second
+        val groupId = java.util.UUID.randomUUID()
+        `when`(billRepository.findById(bill.id)).thenReturn(Optional.of(bill))
+        `when`(taxGroupService.calculateTaxAmount(groupId, orgId, first.amount)).thenReturn(BigDecimal("4.80"))
+        `when`(taxGroupService.calculateTaxAmount(groupId, orgId, second.amount)).thenReturn(BigDecimal("7.20"))
+
+        billService.updateTaxGroup(bill.id, orgId, groupId)
+        val updated = billService.updateLineTaxGroups(bill.id, orgId, listOf(BillLineTaxGroupUpdate(second.id, null)))
+
+        assertThat(first.taxGroupId).isEqualTo(groupId)
+        assertThat(first.taxAmount).isEqualByComparingTo("4.80")
+        assertThat(second.taxGroupId).isNull()
+        assertThat(updated.taxGroupId).isNull()
+        assertThat(updated.totalAmount).isEqualByComparingTo("104.80")
+        assertThat(updated.baseCurrencyTaxAmount).isEqualByComparingTo("2.40")
+        verify(taxGroupService).calculateTaxAmount(groupId, orgId, first.amount)
+    }
+
+    @Test
+    fun `changing tax on an approved bill is rejected`() {
+        val bill = createBill(status = BillStatus.APPROVED)
+        `when`(billRepository.findById(bill.id)).thenReturn(Optional.of(bill))
+
+        assertThrows<BusinessRuleException> { billService.updateTaxGroup(bill.id, orgId, null) }
     }
 
     @Test
@@ -439,7 +501,7 @@ class BillServiceTest {
     }
 
     @Test
-    fun `create with taxGroupId should compute and store tax`() {
+    fun `creation resolves line bill and organization tax defaults with explicit opt out`() {
         val vendor = createVendor()
         val expenseAccount =
             createAccount(java.util.UUID.fromString("6c9034de-2612-334f-98d8-57e3ec94932a"), "5000", "Office Supplies", AccountType.EXPENSE)
@@ -457,7 +519,6 @@ class BillServiceTest {
                 vendorId = java.util.UUID.fromString("718fa2b3-0eb7-3a9c-987f-a0cbe216ac6a"),
                 date = LocalDate.of(2026, 3, 1),
                 dueDate = LocalDate.of(2026, 3, 31),
-                taxGroupId = java.util.UUID.fromString("7fc85de2-2162-3dcd-9d2d-78e80e0d10c6"),
                 lines =
                     listOf(
                         BillLineRequest(
@@ -467,11 +528,41 @@ class BillServiceTest {
                     ),
             )
 
+        val groupId = java.util.UUID.fromString("7fc85de2-2162-3dcd-9d2d-78e80e0d10c6")
+        request.taxGroupId = groupId
         val result = billService.createBill(request, orgId, userId)
 
-        assertThat(result.taxGroupId).isEqualTo(java.util.UUID.fromString("7fc85de2-2162-3dcd-9d2d-78e80e0d10c6"))
+        assertThat(result.taxGroupId).isEqualTo(groupId)
         assertThat(result.taxAmount).isEqualByComparingTo(BigDecimal("42.50"))
         assertThat(result.totalAmount).isEqualByComparingTo(BigDecimal("542.50"))
+
+        val orgDefault = java.util.UUID.randomUUID()
+        val organization = organizationRepository.findById(orgId).orElseThrow()
+        val defaultGroup =
+            TaxGroup(
+                id = orgDefault,
+                name = "Input tax",
+                code = "INPUT",
+                taxRateIds = emptyList(),
+                combinedRate = BigDecimal("8.5"),
+                organizationId = orgId,
+            )
+        organization.defaultTaxGroup = defaultGroup
+
+        val inherited = CreateBillRequest(request.vendorId, request.date, request.dueDate, lines = request.lines)
+        assertThat(billService.createBill(inherited, orgId, userId).taxGroupId).isEqualTo(orgDefault)
+        assertThat(billService.createBill(request, orgId, userId).taxGroupId).isEqualTo(groupId)
+        defaultGroup.isActive = false
+        assertThat(billService.createBill(inherited, orgId, userId).taxGroupId).isNull()
+        defaultGroup.isActive = true
+        inherited.taxGroupId = null
+        assertThat(billService.createBill(inherited, orgId, userId).taxGroupId).isNull()
+
+        val line = request.lines.single()
+        line.taxGroupId = null
+        assertThat(billService.createBill(request, orgId, userId).taxGroupId).isNull()
+        line.taxGroupId = orgDefault
+        assertThat(billService.createBill(request, orgId, userId).taxGroupId).isEqualTo(orgDefault)
     }
 
     @Test

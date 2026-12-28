@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.finance.dto
 
 import com.aquinofroilan.tessera.domain.finance.model.PaymentMethod
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
@@ -11,33 +12,70 @@ import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 import java.time.LocalDate
 
-data class BillLineRequest(
+class BillLineRequest(
     @field:NotNull(message = "Account ID is required")
     val accountId: java.util.UUID,
     @field:Positive(message = "Amount must be positive")
     val amount: BigDecimal,
     val description: String? = null,
-)
+    @get:JsonIgnore
+    val purchaseOrderLineId: java.util.UUID? = null,
+) {
+    @get:JsonIgnore
+    var hasTaxGroupId: Boolean = false
+        private set
 
-data class CreateBillRequest(
+    var taxGroupId: java.util.UUID? = null
+        set(value) {
+            field = value
+            hasTaxGroupId = true
+        }
+}
+
+class CreateBillRequest(
     @field:NotNull(message = "Vendor ID is required")
     val vendorId: java.util.UUID,
     val date: LocalDate,
     val dueDate: LocalDate,
     val referenceNumber: String? = null,
-    val taxGroupId: java.util.UUID? = null,
     val currencyCode: String? = null,
     @field:NotEmpty(message = "At least one line item is required")
     @field:Valid
     val lines: List<BillLineRequest>,
     @field:Size(max = 255)
     val supplierInvoiceNumber: String? = null,
-)
+) {
+    @get:JsonIgnore
+    var hasTaxGroupId: Boolean = false
+        private set
+
+    var taxGroupId: java.util.UUID? = null
+        set(value) {
+            field = value
+            hasTaxGroupId = true
+        }
+}
 
 data class UpdateSupplierInvoiceNumberRequest(
     @param:JsonProperty(value = "supplierInvoiceNumber", required = true)
     @field:Size(max = 255)
     val supplierInvoiceNumber: String?,
+)
+
+data class UpdateBillTaxGroupRequest(
+    @param:JsonProperty(value = "taxGroupId", required = true)
+    val taxGroupId: java.util.UUID?,
+)
+
+data class BillLineTaxGroupUpdate(
+    val lineId: java.util.UUID,
+    @param:JsonProperty(value = "taxGroupId", required = true)
+    val taxGroupId: java.util.UUID?,
+)
+
+data class UpdateBillLineTaxGroupsRequest(
+    @field:NotEmpty
+    val lines: List<@Valid BillLineTaxGroupUpdate>,
 )
 
 data class VoidBillRequest(
@@ -61,6 +99,11 @@ data class BillFundingAccountResponse(
 )
 
 data class BillLineResponse(
+    val id: java.util.UUID,
+    val lineNumber: Int,
+    val taxGroupId: java.util.UUID?,
+    val taxAmount: BigDecimal?,
+    val purchaseOrderLineId: java.util.UUID?,
     val accountId: java.util.UUID,
     val accountCode: String,
     val accountName: String,
