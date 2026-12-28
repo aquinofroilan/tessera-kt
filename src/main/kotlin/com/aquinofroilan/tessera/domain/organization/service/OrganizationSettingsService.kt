@@ -47,11 +47,11 @@ class OrganizationSettingsService(
         val oldSettings = OrganizationSettingsResponse.from(org)
 
         if (request.hasDefaultTaxGroupId) {
-            val taxGroupId = request.defaultTaxGroupId
-            if (taxGroupId != null && !taxGroupService.getTaxGroup(taxGroupId, organizationId).isActive) {
+            val taxGroup = request.defaultTaxGroupId?.let { taxGroupService.getTaxGroup(it, organizationId) }
+            if (taxGroup?.isActive == false) {
                 throw BusinessRuleException("The default tax group must be active")
             }
-            org.defaultTaxGroupId = taxGroupId
+            org.defaultTaxGroup = taxGroup
         }
 
         request.name?.let {

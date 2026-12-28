@@ -538,7 +538,6 @@ class BillServiceTest {
 
         val orgDefault = java.util.UUID.randomUUID()
         val organization = organizationRepository.findById(orgId).orElseThrow()
-        organization.defaultTaxGroupId = orgDefault
         val defaultGroup =
             TaxGroup(
                 id = orgDefault,
@@ -548,7 +547,7 @@ class BillServiceTest {
                 combinedRate = BigDecimal("8.5"),
                 organizationId = orgId,
             )
-        `when`(taxGroupService.getTaxGroup(orgDefault, orgId)).thenReturn(defaultGroup)
+        organization.defaultTaxGroup = defaultGroup
 
         val inherited = CreateBillRequest(request.vendorId, request.date, request.dueDate, lines = request.lines)
         assertThat(billService.createBill(inherited, orgId, userId).taxGroupId).isEqualTo(orgDefault)

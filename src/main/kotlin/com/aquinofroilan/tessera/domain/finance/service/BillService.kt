@@ -93,7 +93,7 @@ class BillService(
         val docCurrency = request.currencyCode ?: baseCurrency
         val docDecimals = currencyService.getCurrency(docCurrency).decimalPlaces
         val organizationDefault by lazy {
-            organization.defaultTaxGroupId?.takeIf { taxGroupService.getTaxGroup(it, organizationId).isActive }
+            organization.defaultTaxGroup?.takeIf { it.isActive }?.id
         }
         val lines =
             request.lines.mapIndexed { index, lineReq ->

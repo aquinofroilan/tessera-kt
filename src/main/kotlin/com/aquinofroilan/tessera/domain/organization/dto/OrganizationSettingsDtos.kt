@@ -42,7 +42,7 @@ data class OrganizationSettingsResponse(
                 inventoryCostingMethod = org.inventoryCostingMethod,
                 inventoryGlPostingEnabled = org.inventoryGlPostingEnabled,
                 createdAt = org.createdAt,
-                defaultTaxGroupId = org.defaultTaxGroupId,
+                defaultTaxGroupId = org.defaultTaxGroup?.id,
             )
     }
 }
