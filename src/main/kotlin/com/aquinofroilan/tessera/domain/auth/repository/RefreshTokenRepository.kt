@@ -14,6 +14,4 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, java.util.UUID> {
     fun deleteBySessionTokenId(sessionTokenId: java.util.UUID)
 
     fun deleteBySessionTokenIdIn(sessionTokenIds: List<java.util.UUID>)
-
-    fun deleteByUserId(userId: java.util.UUID)
 }

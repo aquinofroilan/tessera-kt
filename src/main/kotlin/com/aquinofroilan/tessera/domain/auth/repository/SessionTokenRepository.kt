@@ -2,6 +2,8 @@ package com.aquinofroilan.tessera.domain.auth.repository
 
 import com.aquinofroilan.tessera.domain.auth.model.SessionToken
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
 import java.util.Optional
@@ -19,6 +21,8 @@ interface SessionTokenRepository : JpaRepository<SessionToken, java.util.UUID> {
 
     fun deleteByToken(token: String)
 
+    @Modifying(flushAutomatically = true)
+    @Query("DELETE FROM SessionToken token WHERE token.userId = :userId")
     fun deleteByUserId(userId: java.util.UUID)
 
     fun findByUserIdAndTokenNot(
