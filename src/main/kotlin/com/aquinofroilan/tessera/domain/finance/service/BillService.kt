@@ -16,6 +16,7 @@ import com.aquinofroilan.tessera.domain.finance.model.JournalEntryLine
 import com.aquinofroilan.tessera.domain.finance.repository.AccountRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillPaymentRepository
 import com.aquinofroilan.tessera.domain.finance.repository.BillRepository
+import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.domain.procurement.model.VendorStatus
 import com.aquinofroilan.tessera.domain.procurement.service.VendorService
@@ -87,13 +88,22 @@ class BillService(
             }
         }
 
-        val baseCurrency = getBaseCurrency(organizationId)
+        val organization = getOrganization(organizationId)
+        val baseCurrency = organization.baseCurrency
         val docCurrency = request.currencyCode ?: baseCurrency
         val docDecimals = currencyService.getCurrency(docCurrency).decimalPlaces
+        val organizationDefault by lazy {
+            organization.defaultTaxGroup?.takeIf { it.isActive }?.id
+        }
         val lines =
             request.lines.mapIndexed { index, lineReq ->
                 val account = accounts.getValue(lineReq.accountId)
-                val taxGroupId = lineReq.taxGroupId ?: request.taxGroupId
+                val taxGroupId =
+                    when {
+                        lineReq.hasTaxGroupId -> lineReq.taxGroupId
+                        request.hasTaxGroupId -> request.taxGroupId
+                        else -> organizationDefault
+                    }
                 BillLine(
                     lineNumber = index + 1,
                     accountId = account.id,
@@ -254,12 +264,14 @@ class BillService(
         return number
     }
 
-    private fun getBaseCurrency(organizationId: java.util.UUID): String =
+    private fun getBaseCurrency(organizationId: java.util.UUID): String = getOrganization(organizationId).baseCurrency
+
+    private fun getOrganization(organizationId: java.util.UUID): Organizations =
         organizationRepository
             .findById(organizationId)
             .orElseThrow {
                 ResourceNotFoundException("Organization not found")
-            }.baseCurrency
+            }
 
     fun getBill(
         billId: java.util.UUID,

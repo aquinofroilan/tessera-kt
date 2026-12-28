@@ -15,6 +15,7 @@ import com.aquinofroilan.tessera.domain.auth.service.AuthService
 import com.aquinofroilan.tessera.domain.finance.service.AccountService
 import com.aquinofroilan.tessera.domain.finance.service.JournalEntryService
 import com.aquinofroilan.tessera.domain.organization.dto.OrganizationSettingsResponse
+import com.aquinofroilan.tessera.domain.organization.dto.UpdateOrganizationSettingsRequest
 import com.aquinofroilan.tessera.domain.organization.model.InventoryCostingMethod
 import com.aquinofroilan.tessera.domain.organization.model.OrganizationStatus
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
@@ -28,7 +29,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when`
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.Import
@@ -46,6 +50,9 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.LocalDateTime
 import java.util.UUID
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @WebMvcTest(controllers = [OrganizationSettingsController::class])
 @Import(WebMvcConfig::class, LoggingAspect::class, TestSecurityConfig::class, TesseraPermissionEvaluator::class)
@@ -197,6 +204,23 @@ class OrganizationSettingsControllerTest {
                     .content("""{"logoUrl": "https://example.com/new.svg"}"""),
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.logoUrl").value("https://example.com/new.svg"))
+    }
+
+    @Test
+    fun `PATCH distinguishes omitted default tax group from explicit null`() {
+        `when`(settingsService.updateSettings(eq(testOrgId), any())).thenReturn(createSettingsResponse())
+
+        for (json in listOf("{}", """{"defaultTaxGroupId":null}""")) {
+            mockMvc
+                .perform(patch("/api/v1/organization/settings").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isOk)
+        }
+
+        val requests = argumentCaptor<UpdateOrganizationSettingsRequest>()
+        verify(settingsService, times(2)).updateSettings(eq(testOrgId), requests.capture())
+        assertFalse(requests.firstValue.hasDefaultTaxGroupId)
+        assertTrue(requests.secondValue.hasDefaultTaxGroupId)
+        assertNull(requests.secondValue.defaultTaxGroupId)
     }
 
     @Test
