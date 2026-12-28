@@ -603,7 +603,7 @@ class PurchaseOrderServiceTest {
     }
 
     @Test
-    fun `generateBill uses the account saved on each PO line`() {
+    fun `generateBill carries the saved account product tax group and PO line ID`() {
         val received =
             service
                 .createPurchaseOrder(createRequest(), orgId, userId)
@@ -615,6 +615,9 @@ class PurchaseOrderServiceTest {
                 }
         whenever(repository.findForUpdate(received.id, orgId)).thenReturn(received)
         whenever(billService.createBill(any(), eq(orgId), any())).thenReturn(mock(Bill::class.java))
+        val poLine = received.lines.single()
+        val taxGroupId = java.util.UUID.randomUUID()
+        productService.getProduct(poLine.productId, orgId).taxGroupId = taxGroupId
 
         service.generateBill(received.id, null, orgId, userId)
 
@@ -624,6 +627,8 @@ class PurchaseOrderServiceTest {
         assertThat(billReq.lines).hasSize(1)
         assertThat(billReq.lines.first().accountId).isEqualTo(productAccountId)
         assertThat(billReq.lines.first().amount).isEqualByComparingTo("50")
+        assertThat(billReq.lines.single().taxGroupId).isEqualTo(taxGroupId)
+        assertThat(billReq.lines.single().purchaseOrderLineId).isEqualTo(poLine.id)
         assertThat(billReq.currencyCode).isEqualTo("PHP")
         verifyPurchaseOrderAudit(AuditAction.PURCHASE_ORDER_BILL_GENERATED, received, userId)
     }

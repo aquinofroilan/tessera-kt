@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.finance.dto
 
 import com.aquinofroilan.tessera.domain.finance.model.PaymentMethod
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
@@ -17,6 +18,9 @@ data class BillLineRequest(
     @field:Positive(message = "Amount must be positive")
     val amount: BigDecimal,
     val description: String? = null,
+    val taxGroupId: java.util.UUID? = null,
+    @get:JsonIgnore
+    val purchaseOrderLineId: java.util.UUID? = null,
 )
 
 data class CreateBillRequest(
@@ -45,6 +49,17 @@ data class UpdateBillTaxGroupRequest(
     val taxGroupId: java.util.UUID?,
 )
 
+data class BillLineTaxGroupUpdate(
+    val lineId: java.util.UUID,
+    @param:JsonProperty(value = "taxGroupId", required = true)
+    val taxGroupId: java.util.UUID?,
+)
+
+data class UpdateBillLineTaxGroupsRequest(
+    @field:NotEmpty
+    val lines: List<@Valid BillLineTaxGroupUpdate>,
+)
+
 data class VoidBillRequest(
     @field:NotBlank(message = "Void reason is required")
     val reason: String,
@@ -66,6 +81,11 @@ data class BillFundingAccountResponse(
 )
 
 data class BillLineResponse(
+    val id: java.util.UUID,
+    val lineNumber: Int,
+    val taxGroupId: java.util.UUID?,
+    val taxAmount: BigDecimal?,
+    val purchaseOrderLineId: java.util.UUID?,
     val accountId: java.util.UUID,
     val accountCode: String,
     val accountName: String,

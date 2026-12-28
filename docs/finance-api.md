@@ -80,13 +80,31 @@ organization, the route returns `404 Not Found`.
 
 ### `PUT /finance/ap/bills/{id}/tax-group`
 
-Sets the tax group for a draft vendor bill. Requires `ap:create` and
+Applies the tax group to every line of a draft vendor bill. Requires `ap:create` and
 `tax:read`. Use the ID of an active tax group in the current organization,
 or send `{"taxGroupId": null}` to clear the group.
 
 Returns the updated bill with tax and totals recalculated in bill currency
-and base currency. The group applies to the entire subtotal. Saving a
-group leaves the bill in draft. Approval posts the saved tax amount.
+and base currency. Saving leaves the bill in draft. Approval posts the saved tax amount.
+
+### `PUT /finance/ap/bills/{id}/line-tax-groups`
+
+Updates one or more lines atomically. Requires `ap:create` and `tax:read`.
+Each entry in `lines` has a `lineId` and a `taxGroupId`. Send
+`taxGroupId: null` to clear tax on a line. Omitted lines keep their saved tax.
+The response is the updated bill, including each line's ID, tax group,
+calculated tax, and source PO line ID when available.
+
+On creation, a line's `taxGroupId` overrides the request's default group.
+PO-generated drafts use the product tax group. Tax is rounded half up per line
+to the bill currency's decimal places. The line taxes are summed and the
+aggregate tax and total are converted and rounded to base currency.
+
+Existing bills have null line tax amounts until explicitly edited as drafts.
+Their saved header totals and journal entries are preserved. The first line
+tax edit recalculates legacy draft lines using the saved header group for
+lines omitted from the request. On bills with line tax, the response's header
+`taxGroupId` is populated when all lines share a group.
 
 ### `GET /finance/ap/bills/funding-accounts`
 

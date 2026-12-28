@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.finance.service
 
 import com.aquinofroilan.tessera.domain.finance.dto.BillLineRequest
+import com.aquinofroilan.tessera.domain.finance.dto.BillLineTaxGroupUpdate
 import com.aquinofroilan.tessera.domain.finance.dto.CreateBillRequest
 import com.aquinofroilan.tessera.domain.finance.dto.RecordPaymentRequest
 import com.aquinofroilan.tessera.domain.finance.model.Account
@@ -204,6 +205,37 @@ class BillServiceTest {
         assertThat(cleared.taxGroupId).isNull()
         assertThat(cleared.taxAmount).isEqualByComparingTo("0.00")
         assertThat(cleared.totalAmount).isEqualByComparingTo("100.00")
+    }
+
+    @Test
+    fun `bulk tax update allows a line override without repricing another line`() {
+        val bill = createBill(totalAmount = BigDecimal("100.00"), exchangeRate = BigDecimal("0.5"))
+        val first = bill.lines.single()
+        first.amount = BigDecimal("40.00")
+        val second =
+            BillLine(
+                lineNumber = 2,
+                accountId = first.accountId,
+                accountCode = first.accountCode,
+                accountName = first.accountName,
+                amount = BigDecimal("60.00"),
+            )
+        bill.lines += second
+        val groupId = java.util.UUID.randomUUID()
+        `when`(billRepository.findById(bill.id)).thenReturn(Optional.of(bill))
+        `when`(taxGroupService.calculateTaxAmount(groupId, orgId, first.amount)).thenReturn(BigDecimal("4.80"))
+        `when`(taxGroupService.calculateTaxAmount(groupId, orgId, second.amount)).thenReturn(BigDecimal("7.20"))
+
+        billService.updateTaxGroup(bill.id, orgId, groupId)
+        val updated = billService.updateLineTaxGroups(bill.id, orgId, listOf(BillLineTaxGroupUpdate(second.id, null)))
+
+        assertThat(first.taxGroupId).isEqualTo(groupId)
+        assertThat(first.taxAmount).isEqualByComparingTo("4.80")
+        assertThat(second.taxGroupId).isNull()
+        assertThat(updated.taxGroupId).isNull()
+        assertThat(updated.totalAmount).isEqualByComparingTo("104.80")
+        assertThat(updated.baseCurrencyTaxAmount).isEqualByComparingTo("2.40")
+        verify(taxGroupService).calculateTaxAmount(groupId, orgId, first.amount)
     }
 
     @Test

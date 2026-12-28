@@ -52,6 +52,12 @@ class BillLine(
     var accountName: String,
     var amount: BigDecimal,
     var description: String? = null,
+    @Column(name = "tax_group_id", columnDefinition = "uuid")
+    var taxGroupId: UUID? = null,
+    @Column(name = "tax_amount")
+    var taxAmount: BigDecimal? = null,
+    @Column(name = "purchase_order_line_id", columnDefinition = "uuid")
+    val purchaseOrderLineId: UUID? = null,
 )
 
 @Entity

@@ -3,6 +3,7 @@ package com.aquinofroilan.tessera.domain.procurement.service
 import com.aquinofroilan.tessera.domain.finance.dto.CreateJournalEntryRequest
 import com.aquinofroilan.tessera.domain.finance.dto.JournalEntryLineRequest
 import com.aquinofroilan.tessera.domain.finance.model.JournalEntryType
+import com.aquinofroilan.tessera.domain.finance.service.BillService
 import com.aquinofroilan.tessera.domain.finance.service.JournalEntryService
 import com.aquinofroilan.tessera.domain.procurement.model.PurchaseOrderStatus
 import com.aquinofroilan.tessera.exception.BusinessRuleException
@@ -30,6 +31,9 @@ class PurchaseOrderCancellationIT {
 
     @Autowired
     private lateinit var orders: PurchaseOrderService
+
+    @Autowired
+    private lateinit var bills: BillService
 
     @Autowired
     private lateinit var entries: JournalEntryService
@@ -163,6 +167,45 @@ class PurchaseOrderCancellationIT {
         assertThat(closed.status).isEqualTo(PurchaseOrderStatus.CLOSED)
         assertThat(closed.lines.single().receivedQuantity).isEqualByComparingTo("1")
         assertThat(entries.listJournalEntries(org).map { it.id }).isEqualTo(before)
+    }
+
+    @Test
+    fun `generated bill saves product tax and approval posts the saved amount`() {
+        val group = UUID.randomUUID()
+        jdbc.update(
+            "INSERT INTO tax_groups (id, name, code, combined_rate, organization_id) VALUES (?, 'Input tax', 'INPUT', 12, ?)",
+            group,
+            org,
+        )
+        jdbc.update("UPDATE products SET tax_group_id = ? WHERE organization_id = ?", group, org)
+        jdbc.update(
+            """
+            INSERT INTO accounts (id, code, name, type, organization_id)
+            VALUES (?, '2000', 'Accounts Payable', 'LIABILITY', ?), (?, '2310', 'Input Tax', 'ASSET', ?)
+            """.trimIndent(),
+            UUID.randomUUID(),
+            org,
+            UUID.randomUUID(),
+            org,
+        )
+        jdbc.update("UPDATE purchase_orders SET status = 'RECEIVED', received_at = current_timestamp WHERE id = ?", id)
+        jdbc.update("UPDATE purchase_order_lines SET received_quantity = quantity WHERE purchase_order_id = ?", id)
+
+        val generated = orders.generateBill(id, null, org, user)
+        val saved = bills.getBill(generated.id, org)
+        val line = saved.lines.single()
+        val purchaseOrder = orders.getPurchaseOrder(id, org)
+        val sourceLineId = purchaseOrder.lines.single().id
+        assertThat(line.purchaseOrderLineId).isEqualTo(sourceLineId)
+        assertThat(line.taxGroupId).isEqualTo(group)
+        assertThat(line.taxAmount).isEqualByComparingTo("6.00")
+
+        jdbc.update("UPDATE tax_groups SET combined_rate = 15 WHERE id = ?", group)
+        val approved = bills.approveBill(saved.id, org, user)
+        assertThat(approved.totalAmount).isEqualByComparingTo("56.00")
+        val journal = entries.listJournalEntries(org).single { it.id == approved.journalEntryId }
+        assertThat(journal.lines.single { it.accountCode == "2310" }.debit).isEqualByComparingTo("6.00")
+        assertThat(journal.lines.single { it.accountCode == "2000" }.credit).isEqualByComparingTo("56.00")
     }
 
     @Test
