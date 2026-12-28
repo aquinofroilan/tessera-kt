@@ -21,7 +21,6 @@ interface SessionTokenRepository : JpaRepository<SessionToken, java.util.UUID> {
 
     fun deleteByToken(token: String)
 
-    // The database cascades this delete to refresh tokens.
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM SessionToken token WHERE token.userId = :userId")
     fun deleteByUserId(userId: java.util.UUID)
