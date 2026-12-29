@@ -17,7 +17,7 @@ data class CreateLeadRequest(
     @field:Email
     val email: String? = null,
     val phone: String? = null,
-    val source: String? = null,
+    val sourceId: UUID? = null,
     val ownerUserId: UUID? = null,
     val notes: String? = null,
 )
@@ -28,7 +28,8 @@ data class UpdateLeadRequest(
     @field:Email
     val email: String? = null,
     val phone: String? = null,
-    val source: String? = null,
+    val sourceId: UUID? = null,
+    val clearSource: Boolean = false,
     val status: LeadStatus? = null,
     val ownerUserId: UUID? = null,
     val notes: String? = null,
@@ -57,7 +58,8 @@ data class LeadResponse(
     val company: String?,
     val email: String?,
     val phone: String?,
-    val source: String?,
+    val sourceId: UUID?,
+    val sourceName: String?,
     val status: LeadStatus,
     val ownerUserId: UUID?,
     val notes: String?,
@@ -71,7 +73,8 @@ data class LeadResponse(
                 company = l.company,
                 email = l.email,
                 phone = l.phone,
-                source = l.source,
+                sourceId = l.source?.id,
+                sourceName = l.source?.name,
                 status = l.status,
                 ownerUserId = l.ownerUserId,
                 notes = l.notes,
