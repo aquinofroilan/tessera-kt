@@ -10,6 +10,7 @@ import com.aquinofroilan.tessera.domain.crm.model.LeadStatus
 import com.aquinofroilan.tessera.domain.crm.model.Opportunity
 import com.aquinofroilan.tessera.domain.crm.model.OpportunityStatus
 import com.aquinofroilan.tessera.domain.crm.repository.LeadRepository
+import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.assertj.core.api.Assertions.assertThat
@@ -34,6 +35,7 @@ class LeadServiceTest {
     private lateinit var service: LeadService
 
     private val orgId = java.util.UUID.randomUUID()
+    private val organization = mock(Organizations::class.java)
     private val userId = java.util.UUID.randomUUID()
 
     @BeforeEach
@@ -54,7 +56,7 @@ class LeadServiceTest {
 
     @Test
     fun `create assigns an active source from the lead organization`() {
-        val source = LeadSource(organizationId = orgId, name = "Referral")
+        val source = LeadSource(organization = organization, name = "Referral")
         whenever(leadSourceService.getForUpdate(orgId, source.id)).thenReturn(source)
 
         val lead = service.createLead(CreateLeadRequest(fullName = "Ada", sourceId = source.id), orgId, userId)
@@ -64,7 +66,7 @@ class LeadServiceTest {
 
     @Test
     fun `create rejects inactive sources`() {
-        val source = LeadSource(organizationId = orgId, name = "Referral", isActive = false)
+        val source = LeadSource(organization = organization, name = "Referral", isActive = false)
         whenever(leadSourceService.getForUpdate(orgId, source.id)).thenReturn(source)
 
         assertThatThrownBy {
@@ -84,7 +86,7 @@ class LeadServiceTest {
 
     @Test
     fun `update preserves an inactive source unless asked to clear it`() {
-        val source = LeadSource(organizationId = orgId, name = "Referral", isActive = false)
+        val source = LeadSource(organization = organization, name = "Referral", isActive = false)
         whenever(repository.findById(leadId)).thenReturn(Optional.of(lead(LeadStatus.NEW).copy(source = source)))
 
         val edited = service.updateLead(leadId, UpdateLeadRequest(notes = "Follow up"), orgId)

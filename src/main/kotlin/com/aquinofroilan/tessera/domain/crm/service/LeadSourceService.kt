@@ -2,6 +2,7 @@ package com.aquinofroilan.tessera.domain.crm.service
 
 import com.aquinofroilan.tessera.domain.crm.model.LeadSource
 import com.aquinofroilan.tessera.domain.crm.repository.LeadSourceRepository
+import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
@@ -11,6 +12,7 @@ import java.util.UUID
 @Service
 class LeadSourceService(
     private val repository: LeadSourceRepository,
+    private val organizationRepository: OrganizationRepository,
 ) {
     @Transactional(readOnly = true)
     fun list(
@@ -18,16 +20,19 @@ class LeadSourceService(
         activeOnly: Boolean,
     ): List<LeadSource> =
         if (activeOnly) {
-            repository.findByOrganizationIdAndIsActiveTrueOrderByName(organizationId)
+            repository.findByOrganizationUuidAndIsActiveTrueOrderByName(organizationId)
         } else {
-            repository.findByOrganizationIdOrderByName(organizationId)
+            repository.findByOrganizationUuidOrderByName(organizationId)
         }
 
     @Transactional
     fun create(
         organizationId: UUID,
         name: String,
-    ): LeadSource = repository.save(LeadSource(organizationId = organizationId, name = name.trim()))
+    ): LeadSource =
+        repository.save(
+            LeadSource(organization = organizationRepository.getReferenceById(organizationId), name = name.trim()),
+        )
 
     @Transactional
     fun rename(
@@ -47,6 +52,6 @@ class LeadSourceService(
         organizationId: UUID,
         id: UUID,
     ): LeadSource =
-        repository.findByIdAndOrganizationId(id, organizationId)
+        repository.findByIdAndOrganizationUuid(id, organizationId)
             ?: throw ResourceNotFoundException("Lead source not found: $id")
 }

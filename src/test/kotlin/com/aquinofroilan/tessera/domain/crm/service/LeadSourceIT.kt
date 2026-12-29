@@ -59,7 +59,9 @@ class LeadSourceIT {
 
         assertThat(sources.list(organization, activeOnly = true)).isEmpty()
         assertThat(sources.list(otherOrganization, activeOnly = true).map { it.id }).containsExactly(otherReferral.id)
-        assertThat(sources.list(organization, activeOnly = false).map { it.id }).containsExactly(referral.id)
+        val inactiveReferral = sources.list(organization, activeOnly = false).single()
+        assertThat(inactiveReferral.id).isEqualTo(referral.id)
+        assertThat(inactiveReferral.organization.uuid).isEqualTo(organization)
         val edited = LeadResponse.from(leads.updateLead(lead.id, UpdateLeadRequest(notes = "Follow up"), organization))
         assertThat(edited.sourceName).isEqualTo("Customer referral")
         assertThat(edited.sourceId).isEqualTo(referral.id)

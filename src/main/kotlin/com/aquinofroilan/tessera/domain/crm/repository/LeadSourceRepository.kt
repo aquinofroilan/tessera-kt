@@ -7,12 +7,12 @@ import org.springframework.data.jpa.repository.Lock
 import java.util.UUID
 
 interface LeadSourceRepository : JpaRepository<LeadSource, UUID> {
-    fun findByOrganizationIdOrderByName(organizationId: UUID): List<LeadSource>
+    fun findByOrganizationUuidOrderByName(organizationId: UUID): List<LeadSource>
 
-    fun findByOrganizationIdAndIsActiveTrueOrderByName(organizationId: UUID): List<LeadSource>
+    fun findByOrganizationUuidAndIsActiveTrueOrderByName(organizationId: UUID): List<LeadSource>
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    fun findByIdAndOrganizationId(
+    fun findByIdAndOrganizationUuid(
         id: UUID,
         organizationId: UUID,
     ): LeadSource?
