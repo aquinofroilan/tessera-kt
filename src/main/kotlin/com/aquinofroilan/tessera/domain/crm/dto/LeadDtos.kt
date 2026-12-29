@@ -35,10 +35,10 @@ data class UpdateLeadRequest(
 )
 
 data class ConvertLeadRequest(
-    @field:NotBlank(message = "Customer ID is required for conversion")
+    @field:NotNull(message = "Customer ID is required for conversion")
     val customerId: UUID,
     val primaryContactId: UUID? = null,
-    @field:NotBlank(message = "Stage ID is required")
+    @field:NotNull(message = "Stage ID is required")
     val stageId: UUID,
     @field:NotBlank(message = "Opportunity name is required")
     val opportunityName: String,
