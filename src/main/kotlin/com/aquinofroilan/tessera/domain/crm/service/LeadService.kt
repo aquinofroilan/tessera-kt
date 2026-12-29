@@ -5,6 +5,7 @@ import com.aquinofroilan.tessera.domain.crm.dto.CreateLeadRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.UpdateLeadRequest
 import com.aquinofroilan.tessera.domain.crm.model.Lead
+import com.aquinofroilan.tessera.domain.crm.model.LeadSource
 import com.aquinofroilan.tessera.domain.crm.model.LeadStatus
 import com.aquinofroilan.tessera.domain.crm.model.Opportunity
 import com.aquinofroilan.tessera.domain.crm.repository.LeadRepository
@@ -19,6 +20,7 @@ import java.util.UUID
 class LeadService(
     private val leadRepository: LeadRepository,
     private val opportunityService: OpportunityService,
+    private val leadSourceService: LeadSourceService,
 ) {
     @Transactional
     fun createLead(
@@ -36,7 +38,7 @@ class LeadService(
                 company = request.company?.trim(),
                 email = request.email?.trim(),
                 phone = request.phone?.trim(),
-                source = request.source?.trim(),
+                source = request.sourceId?.let { assignableSource(organizationId, it) },
                 ownerUserId = request.ownerUserId,
                 notes = request.notes,
                 createdBy = userId,
@@ -82,18 +84,39 @@ class LeadService(
         if (request.status == LeadStatus.CONVERTED) {
             throw BusinessRuleException("Use the convert endpoint to convert a lead")
         }
+        if (request.clearSource && request.sourceId != null) {
+            throw BusinessRuleException("Provide either sourceId or clearSource")
+        }
+        val sourceId = request.sourceId
+        val source =
+            when {
+                request.clearSource -> null
+                sourceId == null || sourceId == l.source?.id -> l.source
+                else -> assignableSource(organizationId, sourceId)
+            }
         return leadRepository.save(
             l.copy(
                 fullName = request.fullName?.trim() ?: l.fullName,
                 company = request.company?.trim() ?: l.company,
                 email = request.email?.trim() ?: l.email,
                 phone = request.phone?.trim() ?: l.phone,
-                source = request.source?.trim() ?: l.source,
+                source = source,
                 status = request.status ?: l.status,
                 ownerUserId = request.ownerUserId ?: l.ownerUserId,
                 notes = request.notes ?: l.notes,
             ),
         )
+    }
+
+    private fun assignableSource(
+        organizationId: UUID,
+        sourceId: UUID,
+    ): LeadSource {
+        val source = leadSourceService.getForUpdate(organizationId, sourceId)
+        if (!source.isActive) {
+            throw BusinessRuleException("Lead source is inactive")
+        }
+        return source
     }
 
     @Transactional

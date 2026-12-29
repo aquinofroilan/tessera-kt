@@ -12,10 +12,10 @@ import java.util.UUID
 data class CreateOpportunityRequest(
     @field:NotBlank(message = "Opportunity name is required")
     val name: String,
-    @field:NotBlank(message = "Customer ID is required")
+    @field:NotNull(message = "Customer ID is required")
     val customerId: UUID,
     val primaryContactId: UUID? = null,
-    @field:NotBlank(message = "Stage ID is required")
+    @field:NotNull(message = "Stage ID is required")
     val stageId: UUID,
     @field:NotNull(message = "Amount is required")
     @field:PositiveOrZero(message = "Amount cannot be negative")
@@ -39,7 +39,7 @@ data class UpdateOpportunityRequest(
 )
 
 data class CloseOpportunityRequest(
-    @field:NotBlank(message = "stageId for the terminal stage is required (e.g. WON or LOST)")
+    @field:NotNull(message = "stageId for the terminal stage is required (e.g. WON or LOST)")
     val stageId: UUID,
     val notes: String? = null,
 )

@@ -6,6 +6,8 @@ import jakarta.persistence.EntityListeners
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import org.springframework.data.annotation.CreatedDate
 import org.springframework.data.annotation.LastModifiedDate
@@ -34,7 +36,9 @@ data class Lead(
     val company: String? = null,
     val email: String? = null,
     val phone: String? = null,
-    val source: String? = null,
+    @ManyToOne
+    @JoinColumn(name = "source_id")
+    val source: LeadSource? = null,
     @Enumerated(EnumType.STRING)
     val status: LeadStatus = LeadStatus.NEW,
     @Column(name = "owner_user_id", columnDefinition = "uuid")
@@ -47,9 +51,9 @@ data class Lead(
     @Column(name = "created_by", columnDefinition = "uuid")
     val createdBy: UUID,
     @CreatedDate
-    @Column(name = "created_at")
-    val createdAt: LocalDateTime? = null,
+    @Column(name = "created_at", nullable = false, updatable = false)
+    var createdAt: LocalDateTime? = null,
     @LastModifiedDate
     @Column(name = "updated_at")
-    val updatedAt: LocalDateTime? = null,
+    var updatedAt: LocalDateTime? = null,
 )

@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.crm.dto
 
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
+import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.constraints.DecimalMax
 import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.NotBlank
@@ -19,7 +20,11 @@ data class CreatePipelineStageRequest(
     @field:DecimalMin("0.00")
     @field:DecimalMax("100.00")
     val probabilityPct: BigDecimal? = null,
+    @param:JsonProperty("isWon")
+    @get:JsonProperty("isWon")
     val isWon: Boolean = false,
+    @param:JsonProperty("isLost")
+    @get:JsonProperty("isLost")
     val isLost: Boolean = false,
 )
 
@@ -30,8 +35,14 @@ data class UpdatePipelineStageRequest(
     @field:DecimalMin("0.00")
     @field:DecimalMax("100.00")
     val probabilityPct: BigDecimal? = null,
+    @param:JsonProperty("isWon")
+    @get:JsonProperty("isWon")
     val isWon: Boolean? = null,
+    @param:JsonProperty("isLost")
+    @get:JsonProperty("isLost")
     val isLost: Boolean? = null,
+    @param:JsonProperty("isActive")
+    @get:JsonProperty("isActive")
     val isActive: Boolean? = null,
 )
 
@@ -42,8 +53,14 @@ data class PipelineStageResponse(
     val description: String?,
     val sortOrder: Int,
     val probabilityPct: BigDecimal,
+    @param:JsonProperty("isWon")
+    @get:JsonProperty("isWon")
     val isWon: Boolean,
+    @param:JsonProperty("isLost")
+    @get:JsonProperty("isLost")
     val isLost: Boolean,
+    @param:JsonProperty("isActive")
+    @get:JsonProperty("isActive")
     val isActive: Boolean,
 ) {
     companion object {
