@@ -68,6 +68,8 @@ class OpportunityServiceTest {
                 ),
             ),
         )
+        val organization = orgRepository.findById(orgId).orElseThrow()
+        whenever(orgRepository.getReferenceById(orgId)).thenReturn(organization)
         service =
             OpportunityService(
                 repository,

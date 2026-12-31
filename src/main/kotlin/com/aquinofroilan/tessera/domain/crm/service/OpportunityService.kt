@@ -116,7 +116,7 @@ class OpportunityService(
         pageable: Pageable,
     ): Page<OpportunityStageEventResponse> {
         getOpportunity(id, organizationId)
-        val events = stageHistory.findByOrganizationIdAndOpportunityIdOrderByChangedAtDescIdDesc(organizationId, id, pageable)
+        val events = stageHistory.findByOrganizationUuidAndOpportunityIdOrderByChangedAtDescIdDesc(organizationId, id, pageable)
         val actors =
             users.findAllById(events.content.map { it.changedBy }.distinct()).associate { user ->
                 user.uuid to "${user.firstName} ${user.lastName}".trim().ifBlank { user.username }
@@ -124,7 +124,7 @@ class OpportunityService(
         return events.map { event ->
             OpportunityStageEventResponse(
                 id = event.id,
-                opportunityId = event.opportunityId,
+                opportunityId = id,
                 fromStage =
                     event.fromStageId?.let {
                         OpportunityStageEventResponse.Stage(it, requireNotNull(event.fromStageName))
@@ -244,8 +244,8 @@ class OpportunityService(
         val previousStage = previousStageId?.let { pipelineStageService.getStage(it, opportunity.organizationId) }
         stageHistory.save(
             OpportunityStageEvent(
-                organizationId = opportunity.organizationId,
-                opportunityId = opportunity.id,
+                organization = organizationRepository.getReferenceById(opportunity.organizationId),
+                opportunity = opportunity,
                 fromStageId = previousStageId,
                 fromStageName = previousStage?.name,
                 toStageId = stage.id,
