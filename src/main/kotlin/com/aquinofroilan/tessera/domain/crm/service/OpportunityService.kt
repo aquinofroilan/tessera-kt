@@ -117,21 +117,22 @@ class OpportunityService(
     ): Page<OpportunityStageEventResponse> {
         getOpportunity(id, organizationId)
         val events = stageHistory.findByOrganizationUuidAndOpportunityIdOrderByChangedAtDescIdDesc(organizationId, id, pageable)
-        val actors =
-            users.findAllById(events.content.map { it.changedBy }.distinct()).associate { user ->
-                user.uuid to "${user.firstName} ${user.lastName}".trim().ifBlank { user.username }
-            }
         return events.map { event ->
+            val actor = event.changedBy
             OpportunityStageEventResponse(
                 id = event.id,
                 opportunityId = id,
                 fromStage =
-                    event.fromStageId?.let {
-                        OpportunityStageEventResponse.Stage(it, requireNotNull(event.fromStageName))
+                    event.fromStage?.let {
+                        OpportunityStageEventResponse.Stage(it.id, requireNotNull(event.fromStageName))
                     },
-                toStage = OpportunityStageEventResponse.Stage(event.toStageId, event.toStageName),
+                toStage = OpportunityStageEventResponse.Stage(event.toStage.id, event.toStageName),
                 changedAt = event.changedAt,
-                changedBy = OpportunityStageEventResponse.Actor(event.changedBy, actors[event.changedBy]),
+                changedBy =
+                    OpportunityStageEventResponse.Actor(
+                        actor.uuid,
+                        "${actor.firstName} ${actor.lastName}".trim().ifBlank { actor.username },
+                    ),
             )
         }
     }
@@ -246,11 +247,11 @@ class OpportunityService(
             OpportunityStageEvent(
                 organization = organizationRepository.getReferenceById(opportunity.organizationId),
                 opportunity = opportunity,
-                fromStageId = previousStageId,
+                fromStage = previousStage,
                 fromStageName = previousStage?.name,
-                toStageId = stage.id,
+                toStage = stage,
                 toStageName = stage.name,
-                changedBy = userId,
+                changedBy = users.getReferenceById(userId),
             ),
         )
     }

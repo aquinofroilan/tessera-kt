@@ -1,5 +1,6 @@
 package com.aquinofroilan.tessera.domain.crm.service
 
+import com.aquinofroilan.tessera.domain.auth.model.User
 import com.aquinofroilan.tessera.domain.auth.repository.UserRepository
 import com.aquinofroilan.tessera.domain.crm.dto.CloseOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
@@ -70,6 +71,9 @@ class OpportunityServiceTest {
         )
         val organization = orgRepository.findById(orgId).orElseThrow()
         whenever(orgRepository.getReferenceById(orgId)).thenReturn(organization)
+        val users = mock(UserRepository::class.java)
+        val actor = mock(User::class.java)
+        whenever(users.getReferenceById(userId)).thenReturn(actor)
         service =
             OpportunityService(
                 repository,
@@ -78,7 +82,7 @@ class OpportunityServiceTest {
                 stageService,
                 orgRepository,
                 mock(OpportunityStageHistoryRepository::class.java),
-                mock(UserRepository::class.java),
+                users,
             )
     }
 

@@ -110,6 +110,9 @@ class OpportunityAuditingIT {
         opportunities.updateOpportunity(opportunity.id, UpdateOpportunityRequest(stageId = proposal.id), organizationId, userId)
         opportunities.closeOpportunity(opportunity.id, CloseOpportunityRequest(stageId = won.id), organizationId, userId)
 
+        entityManager.flush()
+        jdbc.update("UPDATE crm_pipeline_stages SET name = 'Proposal sent' WHERE id = ?", proposal.id)
+        entityManager.clear()
         val history = opportunities.listStageHistory(opportunity.id, organizationId, PageRequest.of(0, 2))
         assertThat(history.totalElements).isEqualTo(3)
         assertThat(history.content.map { it.toStage.name }).containsExactly("Won", "Proposal")
