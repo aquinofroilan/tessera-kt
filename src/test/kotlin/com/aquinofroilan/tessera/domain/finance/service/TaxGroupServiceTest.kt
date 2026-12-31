@@ -15,6 +15,7 @@ import com.aquinofroilan.tessera.domain.organization.model.AuditAction
 import com.aquinofroilan.tessera.domain.organization.model.AuditCategory
 import com.aquinofroilan.tessera.domain.organization.service.OrganizationAuditService
 import com.aquinofroilan.tessera.exception.BusinessRuleException
+import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -23,6 +24,7 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import org.mockito.kotlin.any
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.Optional
@@ -262,6 +264,72 @@ class TaxGroupServiceTest {
                 ),
         )
     }
+
+    @Test
+    fun `reactivation restores the group and audits only the first request`() {
+        val rate = createTaxRate()
+        val group = inactiveGroup(rate)
+        `when`(taxGroupRepository.findByIdAndOrganizationId(group.id, orgId)).thenReturn(group)
+        `when`(taxGroupRepository.findById(group.id)).thenReturn(Optional.of(group))
+        `when`(taxGroupRepository.save(group)).thenReturn(group)
+        `when`(taxRateRepository.findByOrganizationIdAndIdInOrderById(orgId, group.taxRateIds)).thenReturn(listOf(rate))
+        `when`(taxRateRepository.findAllById(group.taxRateIds)).thenReturn(listOf(rate))
+
+        assertThat(taxGroupService.reactivateTaxGroup(group.id, orgId)).isEqualTo(group to listOf(rate))
+        assertThat(group.isActive).isTrue()
+        assertThat(group.combinedRate).isEqualByComparingTo(rate.percentage)
+        assertThat(taxGroupService.reactivateTaxGroup(group.id, orgId)).isEqualTo(group to listOf(rate))
+
+        verify(taxGroupRepository).save(group)
+        val snapshot =
+            mapOf(
+                "id" to group.id,
+                "name" to group.name,
+                "code" to group.code,
+                "taxRateIds" to group.taxRateIds,
+                "combinedRate" to group.combinedRate,
+                "organizationId" to orgId,
+            )
+        verify(auditService).logEvent(
+            organizationId = orgId,
+            action = AuditAction.TAX_GROUP_REACTIVATED.name,
+            category = AuditCategory.FINANCE,
+            entityType = "TAX_GROUP",
+            entityId = group.id.toString(),
+            oldValue = snapshot + ("isActive" to false),
+            newValue = snapshot + ("isActive" to true),
+        )
+    }
+
+    @Test
+    fun `reactivation rejects an inactive component`() {
+        val rate = createTaxRate().apply { isActive = false }
+        val group = inactiveGroup(rate)
+        `when`(taxGroupRepository.findByIdAndOrganizationId(group.id, orgId)).thenReturn(group)
+        `when`(taxRateRepository.findByOrganizationIdAndIdInOrderById(orgId, group.taxRateIds)).thenReturn(listOf(rate))
+
+        val error = assertThrows<BusinessRuleException> { taxGroupService.reactivateTaxGroup(group.id, orgId) }
+        assertThat(error.message).contains("is inactive")
+        assertThat(group.isActive).isFalse()
+        verifyNoInteractions(auditService)
+    }
+
+    @Test
+    fun `reactivation does not find groups in another organization`() {
+        val group = inactiveGroup(createTaxRate())
+        assertThrows<ResourceNotFoundException> { taxGroupService.reactivateTaxGroup(group.id, java.util.UUID.randomUUID()) }
+        verifyNoInteractions(taxRateRepository, auditService)
+    }
+
+    private fun inactiveGroup(rate: TaxRate) =
+        TaxGroup(
+            name = "Sales Tax",
+            code = "SALE",
+            organizationId = orgId,
+            taxRateIds = listOf(rate.id),
+            combinedRate = rate.percentage,
+            isActive = false,
+        )
 
     @Test
     fun `calculateTaxAmount should return zero for null taxGroupId`() {
