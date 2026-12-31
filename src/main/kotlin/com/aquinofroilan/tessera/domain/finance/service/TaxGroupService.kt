@@ -194,6 +194,39 @@ class TaxGroupService(
         return deactivated
     }
 
+    /**
+     * Restores selection for future transactions. New bills use the group again if it is still
+     * the organization's default. Existing bills and journal entries retain their stored amounts.
+     */
+    @Transactional
+    fun reactivateTaxGroup(
+        taxGroupId: java.util.UUID,
+        organizationId: java.util.UUID,
+    ): Pair<TaxGroup, List<TaxRate>> {
+        val group =
+            taxGroupRepository.findByIdAndOrganizationId(taxGroupId, organizationId)
+                ?: throw ResourceNotFoundException("Tax group not found")
+        if (group.isActive) return getTaxGroupWithRates(taxGroupId, organizationId)
+        if (group.taxRateIds.isEmpty()) throw BusinessRuleException("At least one tax rate is required")
+
+        val rates = taxRateRepository.findByOrganizationIdAndIdInOrderById(organizationId, group.taxRateIds)
+        val validRates = validateAndLoadRates(group.taxRateIds, organizationId, rates).associateBy { it.id }
+        val orderedRates = group.taxRateIds.map { validRates.getValue(it) }
+        val oldValue = group.toAuditSnapshot()
+        group.isActive = true
+        val reactivated = taxGroupRepository.save(group)
+        auditService.logEvent(
+            organizationId = organizationId,
+            action = AuditAction.TAX_GROUP_REACTIVATED.name,
+            category = AuditCategory.FINANCE,
+            entityType = "TAX_GROUP",
+            entityId = reactivated.id.toString(),
+            oldValue = oldValue,
+            newValue = reactivated.toAuditSnapshot(),
+        )
+        return reactivated to orderedRates
+    }
+
     fun calculateTaxAmount(
         taxGroupId: java.util.UUID?,
         organizationId: java.util.UUID,
@@ -261,8 +294,8 @@ class TaxGroupService(
     private fun validateAndLoadRates(
         taxRateIds: List<java.util.UUID>,
         organizationId: java.util.UUID,
+        rates: List<TaxRate> = taxRateRepository.findAllById(taxRateIds),
     ): List<TaxRate> {
-        val rates = taxRateRepository.findAllById(taxRateIds)
         val foundIds = rates.map { it.id }.toSet()
 
         val missing = taxRateIds.filter { it !in foundIds }

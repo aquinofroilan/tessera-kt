@@ -145,7 +145,9 @@ class TaxRateService(
         taxRateId: java.util.UUID,
         organizationId: java.util.UUID,
     ): TaxRate {
-        val taxRate = getTaxRate(taxRateId, organizationId)
+        val taxRate =
+            taxRateRepository.findByOrganizationIdAndIdInOrderById(organizationId, listOf(taxRateId)).singleOrNull()
+                ?: throw ResourceNotFoundException("Tax rate not found")
 
         if (!taxRate.isActive) {
             throw BusinessRuleException("Tax rate is already inactive")

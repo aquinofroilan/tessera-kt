@@ -200,13 +200,8 @@ class TaxRateServiceTest {
                 organizationId = orgId,
             )
 
-        `when`(taxRateRepository.findById(java.util.UUID.fromString("00000000-0000-0000-0000-000000000001"))).thenReturn(Optional.of(rate))
-        `when`(
-            taxGroupRepository.findByOrganizationIdAndTaxRateIdsContaining(
-                orgId,
-                java.util.UUID.fromString("00000000-0000-0000-0000-000000000001"),
-            ),
-        ).thenReturn(listOf(activeGroup))
+        `when`(taxRateRepository.findByOrganizationIdAndIdInOrderById(orgId, listOf(rate.id))).thenReturn(listOf(rate))
+        `when`(taxGroupRepository.findByOrganizationIdAndTaxRateIdsContaining(orgId, rate.id)).thenReturn(listOf(activeGroup))
 
         val exception =
             assertThrows<BusinessRuleException> {
@@ -220,7 +215,7 @@ class TaxRateServiceTest {
     fun `delete should soft-delete when not in any group`() {
         val rate = createTaxRate()
 
-        `when`(taxRateRepository.findById(java.util.UUID.fromString("00000000-0000-0000-0000-000000000001"))).thenReturn(Optional.of(rate))
+        `when`(taxRateRepository.findByOrganizationIdAndIdInOrderById(orgId, listOf(rate.id))).thenReturn(listOf(rate))
         `when`(
             taxGroupRepository.findByOrganizationIdAndTaxRateIdsContaining(
                 orgId,

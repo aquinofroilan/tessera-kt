@@ -181,6 +181,16 @@ class TaxController(
         return ResponseEntity.ok(mapOf("message" to "Tax group deactivated"))
     }
 
+    @PostMapping("/groups/{id}/reactivate")
+    @PreAuthorize("hasAuthority('tax:create')")
+    fun reactivateTaxGroup(
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: UUID,
+    ): ResponseEntity<Any> {
+        val (group, rates) = taxGroupService.reactivateTaxGroup(id, orgId)
+        return ResponseEntity.ok(group.toResponse(rates))
+    }
+
     @GetMapping("/summary")
     @PreAuthorize("hasAuthority('tax:read')")
     fun getTaxSummary(
