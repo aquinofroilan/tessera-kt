@@ -5,12 +5,15 @@ import com.aquinofroilan.tessera.annotation.Loggable
 import com.aquinofroilan.tessera.domain.crm.dto.CloseOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.OpportunityResponse
+import com.aquinofroilan.tessera.domain.crm.dto.OpportunityStageEventResponse
 import com.aquinofroilan.tessera.domain.crm.dto.UpdateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.model.OpportunityStatus
 import com.aquinofroilan.tessera.domain.crm.service.OpportunityService
 import com.aquinofroilan.tessera.security.AuthenticationContext
 import com.aquinofroilan.tessera.security.CurrentOrganizationId
 import com.aquinofroilan.tessera.security.CurrentUserId
+import com.aquinofroilan.tessera.util.PaginationResponse
+import com.aquinofroilan.tessera.util.optionalPageable
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -77,13 +80,24 @@ class OpportunityController(
         @PathVariable id: UUID,
     ): ResponseEntity<Any> = ResponseEntity.ok(OpportunityResponse.from(opportunityService.getOpportunity(id, orgId)))
 
+    @GetMapping("/{id}/stage-history")
+    @PreAuthorize("hasAuthority('crm:read')")
+    fun stageHistory(
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: UUID,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(required = false) size: Int?,
+    ): PaginationResponse<OpportunityStageEventResponse> =
+        PaginationResponse.from(opportunityService.listStageHistory(id, orgId, optionalPageable(page, size)))
+
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('crm:write')")
     fun update(
+        @CurrentUserId userId: UUID,
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
         @Valid @RequestBody request: UpdateOpportunityRequest,
-    ): ResponseEntity<Any> = ResponseEntity.ok(OpportunityResponse.from(opportunityService.updateOpportunity(id, request, orgId)))
+    ): ResponseEntity<Any> = ResponseEntity.ok(OpportunityResponse.from(opportunityService.updateOpportunity(id, request, orgId, userId)))
 
     @PostMapping("/{id}/close")
     @PreAuthorize("hasAuthority('crm:write')")

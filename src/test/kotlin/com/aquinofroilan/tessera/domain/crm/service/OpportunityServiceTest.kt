@@ -1,5 +1,6 @@
 package com.aquinofroilan.tessera.domain.crm.service
 
+import com.aquinofroilan.tessera.domain.auth.repository.UserRepository
 import com.aquinofroilan.tessera.domain.crm.dto.CloseOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.model.Contact
@@ -7,6 +8,7 @@ import com.aquinofroilan.tessera.domain.crm.model.Opportunity
 import com.aquinofroilan.tessera.domain.crm.model.OpportunityStatus
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
 import com.aquinofroilan.tessera.domain.crm.repository.OpportunityRepository
+import com.aquinofroilan.tessera.domain.crm.repository.OpportunityStageHistoryRepository
 import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.domain.sales.model.Customer
@@ -66,7 +68,16 @@ class OpportunityServiceTest {
                 ),
             ),
         )
-        service = OpportunityService(repository, customerService, contactService, stageService, orgRepository)
+        service =
+            OpportunityService(
+                repository,
+                customerService,
+                contactService,
+                stageService,
+                orgRepository,
+                mock(OpportunityStageHistoryRepository::class.java),
+                mock(UserRepository::class.java),
+            )
     }
 
     @Test
@@ -131,7 +142,7 @@ class OpportunityServiceTest {
     @Test
     fun `close requires a won or lost terminal stage`() {
         val open = opportunity()
-        whenever(repository.findById(oppId)).thenReturn(Optional.of(open))
+        whenever(repository.findByIdAndOrganizationId(oppId, orgId)).thenReturn(open)
         // openStageId is not won/lost
         assertThatThrownBy {
             service.closeOpportunity(oppId, CloseOpportunityRequest(stageId = openStageId), orgId, userId)
@@ -141,7 +152,7 @@ class OpportunityServiceTest {
     @Test
     fun `close flips status to WON when stage is won`() {
         val open = opportunity()
-        whenever(repository.findById(oppId)).thenReturn(Optional.of(open))
+        whenever(repository.findByIdAndOrganizationId(oppId, orgId)).thenReturn(open)
         val closed = service.closeOpportunity(oppId, CloseOpportunityRequest(stageId = wonStageId), orgId, userId)
         assertThat(closed.status).isEqualTo(OpportunityStatus.WON)
         assertThat(closed.closedBy).isEqualTo(userId)

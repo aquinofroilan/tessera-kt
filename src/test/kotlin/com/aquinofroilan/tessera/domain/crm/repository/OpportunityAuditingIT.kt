@@ -1,16 +1,24 @@
 package com.aquinofroilan.tessera.domain.crm.repository
 
+import com.aquinofroilan.tessera.domain.crm.dto.CloseOpportunityRequest
+import com.aquinofroilan.tessera.domain.crm.dto.ConvertLeadRequest
+import com.aquinofroilan.tessera.domain.crm.dto.CreateLeadRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.UpdateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
+import com.aquinofroilan.tessera.domain.crm.service.LeadService
 import com.aquinofroilan.tessera.domain.crm.service.OpportunityService
+import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.data.domain.PageRequest
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.transaction.TestTransaction
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.util.UUID
@@ -31,8 +39,11 @@ class OpportunityAuditingIT {
     @Autowired
     private lateinit var opportunities: OpportunityService
 
+    @Autowired
+    private lateinit var leads: LeadService
+
     @Test
-    fun `creating an opportunity sets audit timestamps and editing preserves creation time`() {
+    fun `opportunity audit timestamps and stage history reflect successful changes`() {
         val organizationId = UUID.randomUUID()
         val userId = UUID.randomUUID()
         val customerId = UUID.randomUUID()
@@ -64,6 +75,8 @@ class OpportunityAuditingIT {
             organizationId,
         )
         val stage = stages.saveAndFlush(PipelineStage(organizationId = organizationId, code = "DISCOVERY", name = "Discovery"))
+        val proposal = stages.saveAndFlush(PipelineStage(organizationId = organizationId, code = "PROPOSAL", name = "Proposal"))
+        val won = stages.saveAndFlush(PipelineStage(organizationId = organizationId, code = "WON", name = "Won", isWon = true))
 
         val opportunity =
             opportunities.createOpportunity(
@@ -84,7 +97,7 @@ class OpportunityAuditingIT {
         val createdAt = requireNotNull(created.createdAt)
         val initialUpdatedAt = requireNotNull(created.updatedAt)
 
-        opportunities.updateOpportunity(opportunity.id, UpdateOpportunityRequest(name = "Pump replacement"), organizationId)
+        opportunities.updateOpportunity(opportunity.id, UpdateOpportunityRequest(name = "Pump replacement"), organizationId, userId)
         entityManager.flush()
         entityManager.clear()
 
@@ -92,5 +105,49 @@ class OpportunityAuditingIT {
         assertThat(updated.name).isEqualTo("Pump replacement")
         assertThat(updated.createdAt).isEqualTo(createdAt)
         assertThat(updated.updatedAt).isAfterOrEqualTo(initialUpdatedAt)
+
+        opportunities.updateOpportunity(opportunity.id, UpdateOpportunityRequest(stageId = proposal.id), organizationId, userId)
+        opportunities.updateOpportunity(opportunity.id, UpdateOpportunityRequest(stageId = proposal.id), organizationId, userId)
+        opportunities.closeOpportunity(opportunity.id, CloseOpportunityRequest(stageId = won.id), organizationId, userId)
+
+        val history = opportunities.listStageHistory(opportunity.id, organizationId, PageRequest.of(0, 2))
+        assertThat(history.totalElements).isEqualTo(3)
+        assertThat(history.content.map { it.toStage.name }).containsExactly("Won", "Proposal")
+        assertThat(history.content.map { it.fromStage?.name }).containsExactly("Proposal", "Discovery")
+        assertThat(history.content.map { it.changedBy.displayName }).containsOnly("Test User")
+        val initial = opportunities.listStageHistory(opportunity.id, organizationId, PageRequest.of(1, 2)).content.single()
+        assertThat(initial.fromStage).isNull()
+        assertThat(initial.toStage.id).isEqualTo(stage.id)
+        assertThatThrownBy {
+            opportunities.listStageHistory(opportunity.id, UUID.randomUUID(), PageRequest.of(0, 2))
+        }.isInstanceOf(ResourceNotFoundException::class.java)
+
+        val lead = leads.createLead(CreateLeadRequest(fullName = "Test lead"), organizationId, userId)
+        val (_, converted) =
+            leads.convertLead(
+                lead.id,
+                ConvertLeadRequest(
+                    customerId = customerId,
+                    stageId = stage.id,
+                    opportunityName = "Converted lead",
+                    amount = BigDecimal.TEN,
+                ),
+                organizationId,
+                userId,
+            )
+        val conversion = opportunities.listStageHistory(converted.id, organizationId, PageRequest.of(0, 2)).content.single()
+        assertThat(conversion.fromStage).isNull()
+        assertThat(conversion.toStage.id).isEqualTo(stage.id)
+        assertThat(conversion.changedBy.id).isEqualTo(userId)
+
+        TestTransaction.flagForRollback()
+        TestTransaction.end()
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM crm_opportunity_stage_history WHERE organization_id = ?",
+                Long::class.java,
+                organizationId,
+            ),
+        ).isZero()
     }
 }
