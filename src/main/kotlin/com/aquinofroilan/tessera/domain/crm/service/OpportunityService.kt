@@ -1,15 +1,22 @@
 package com.aquinofroilan.tessera.domain.crm.service
 
+import com.aquinofroilan.tessera.domain.auth.repository.UserRepository
 import com.aquinofroilan.tessera.domain.crm.dto.CloseOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
+import com.aquinofroilan.tessera.domain.crm.dto.OpportunityStageEventResponse
 import com.aquinofroilan.tessera.domain.crm.dto.UpdateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.model.Opportunity
+import com.aquinofroilan.tessera.domain.crm.model.OpportunityStageEvent
 import com.aquinofroilan.tessera.domain.crm.model.OpportunityStatus
+import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
 import com.aquinofroilan.tessera.domain.crm.repository.OpportunityRepository
+import com.aquinofroilan.tessera.domain.crm.repository.OpportunityStageHistoryRepository
 import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.domain.sales.service.CustomerService
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -23,6 +30,8 @@ class OpportunityService(
     private val contactService: ContactService,
     private val pipelineStageService: PipelineStageService,
     private val organizationRepository: OrganizationRepository,
+    private val stageHistory: OpportunityStageHistoryRepository,
+    private val users: UserRepository,
 ) {
     @Transactional
     fun createOpportunity(
@@ -50,22 +59,25 @@ class OpportunityService(
         }
         val amount = request.amount ?: throw BusinessRuleException("Amount is required")
         val currency = request.currency?.uppercase() ?: orgCurrency(organizationId)
-        return opportunityRepository.save(
-            Opportunity(
-                organizationId = organizationId,
-                name = request.name.trim(),
-                customerId = customer.id,
-                primaryContactId = request.primaryContactId,
-                stageId = stage.id,
-                amount = amount,
-                currency = currency,
-                expectedCloseDate = request.expectedCloseDate,
-                ownerUserId = request.ownerUserId,
-                sourceLeadId = sourceLeadId,
-                notes = request.notes,
-                createdBy = createdBy,
-            ),
-        )
+        val opportunity =
+            opportunityRepository.save(
+                Opportunity(
+                    organizationId = organizationId,
+                    name = request.name.trim(),
+                    customerId = customer.id,
+                    primaryContactId = request.primaryContactId,
+                    stageId = stage.id,
+                    amount = amount,
+                    currency = currency,
+                    expectedCloseDate = request.expectedCloseDate,
+                    ownerUserId = request.ownerUserId,
+                    sourceLeadId = sourceLeadId,
+                    notes = request.notes,
+                    createdBy = createdBy,
+                ),
+            )
+        recordStage(opportunity, null, stage, createdBy)
+        return opportunity
     }
 
     fun getOpportunity(
@@ -97,18 +109,48 @@ class OpportunityService(
             else -> opportunityRepository.findByOrganizationId(organizationId)
         }
 
+    @Transactional(readOnly = true)
+    fun listStageHistory(
+        id: UUID,
+        organizationId: UUID,
+        pageable: Pageable,
+    ): Page<OpportunityStageEventResponse> {
+        getOpportunity(id, organizationId)
+        val events = stageHistory.findByOrganizationUuidAndOpportunityIdOrderByChangedAtDescIdDesc(organizationId, id, pageable)
+        return events.map { event ->
+            val actor = event.changedBy
+            OpportunityStageEventResponse(
+                id = event.id,
+                opportunityId = id,
+                fromStage =
+                    event.fromStage?.let {
+                        OpportunityStageEventResponse.Stage(it.id, requireNotNull(event.fromStageName))
+                    },
+                toStage = OpportunityStageEventResponse.Stage(event.toStage.id, event.toStageName),
+                changedAt = event.changedAt,
+                changedBy =
+                    OpportunityStageEventResponse.Actor(
+                        actor.uuid,
+                        "${actor.firstName} ${actor.lastName}".trim().ifBlank { actor.username },
+                    ),
+            )
+        }
+    }
+
     @Transactional
     fun updateOpportunity(
         id: UUID,
         request: UpdateOpportunityRequest,
         organizationId: UUID,
+        userId: UUID,
     ): Opportunity {
-        val o = getOpportunity(id, organizationId)
+        val o = lockOpportunity(id, organizationId)
         if (o.status != OpportunityStatus.OPEN) {
             throw BusinessRuleException("Cannot edit a ${o.status} opportunity")
         }
-        if (request.stageId != null && request.stageId != o.stageId) {
-            val stage = pipelineStageService.getStage(request.stageId, organizationId)
+        val previousStageId = o.stageId
+        val stage = request.stageId?.takeIf { it != previousStageId }?.let { pipelineStageService.getStage(it, organizationId) }
+        if (stage != null) {
             if (!stage.isActive) throw BusinessRuleException("Pipeline stage '${stage.code}' is inactive")
             if (stage.isWon || stage.isLost) {
                 throw BusinessRuleException("Use the close endpoint to move into a terminal stage")
@@ -120,18 +162,21 @@ class OpportunityService(
                 throw BusinessRuleException("Contact is linked to a different customer")
             }
         }
-        return opportunityRepository.save(
-            o.copy(
-                name = request.name?.trim() ?: o.name,
-                primaryContactId = request.primaryContactId ?: o.primaryContactId,
-                stageId = request.stageId ?: o.stageId,
-                amount = request.amount ?: o.amount,
-                currency = request.currency?.uppercase() ?: o.currency,
-                expectedCloseDate = request.expectedCloseDate ?: o.expectedCloseDate,
-                ownerUserId = request.ownerUserId ?: o.ownerUserId,
-                notes = request.notes ?: o.notes,
-            ),
-        )
+        val updated =
+            opportunityRepository.save(
+                o.copy(
+                    name = request.name?.trim() ?: o.name,
+                    primaryContactId = request.primaryContactId ?: o.primaryContactId,
+                    stageId = request.stageId ?: o.stageId,
+                    amount = request.amount ?: o.amount,
+                    currency = request.currency?.uppercase() ?: o.currency,
+                    expectedCloseDate = request.expectedCloseDate ?: o.expectedCloseDate,
+                    ownerUserId = request.ownerUserId ?: o.ownerUserId,
+                    notes = request.notes ?: o.notes,
+                ),
+            )
+        if (stage != null) recordStage(updated, previousStageId, stage, userId)
+        return updated
     }
 
     @Transactional
@@ -141,24 +186,28 @@ class OpportunityService(
         organizationId: UUID,
         userId: UUID,
     ): Opportunity {
-        val o = getOpportunity(id, organizationId)
+        val o = lockOpportunity(id, organizationId)
         if (o.status != OpportunityStatus.OPEN) {
             throw BusinessRuleException("Opportunity is already ${o.status}")
         }
+        val previousStageId = o.stageId
         val stage = pipelineStageService.getStage(request.stageId, organizationId)
         if (!stage.isWon && !stage.isLost) {
             throw BusinessRuleException("Closing stage must be flagged is_won or is_lost")
         }
         val nextStatus = if (stage.isWon) OpportunityStatus.WON else OpportunityStatus.LOST
-        return opportunityRepository.save(
-            o.copy(
-                stageId = stage.id,
-                status = nextStatus,
-                notes = request.notes ?: o.notes,
-                closedAt = LocalDateTime.now(),
-                closedBy = userId,
-            ),
-        )
+        val closed =
+            opportunityRepository.save(
+                o.copy(
+                    stageId = stage.id,
+                    status = nextStatus,
+                    notes = request.notes ?: o.notes,
+                    closedAt = LocalDateTime.now(),
+                    closedBy = userId,
+                ),
+            )
+        if (stage.id != previousStageId) recordStage(closed, previousStageId, stage, userId)
+        return closed
     }
 
     @Transactional
@@ -167,7 +216,7 @@ class OpportunityService(
         organizationId: UUID,
         userId: UUID,
     ): Opportunity {
-        val o = getOpportunity(id, organizationId)
+        val o = lockOpportunity(id, organizationId)
         if (o.status != OpportunityStatus.OPEN) {
             throw BusinessRuleException("Opportunity is already ${o.status}")
         }
@@ -176,6 +225,33 @@ class OpportunityService(
                 status = OpportunityStatus.ABANDONED,
                 closedAt = LocalDateTime.now(),
                 closedBy = userId,
+            ),
+        )
+    }
+
+    private fun lockOpportunity(
+        id: UUID,
+        organizationId: UUID,
+    ): Opportunity =
+        opportunityRepository.findByIdAndOrganizationId(id, organizationId)
+            ?: throw ResourceNotFoundException("Opportunity not found: $id")
+
+    private fun recordStage(
+        opportunity: Opportunity,
+        previousStageId: UUID?,
+        stage: PipelineStage,
+        userId: UUID,
+    ) {
+        val previousStage = previousStageId?.let { pipelineStageService.getStage(it, opportunity.organizationId) }
+        stageHistory.save(
+            OpportunityStageEvent(
+                organization = organizationRepository.getReferenceById(opportunity.organizationId),
+                opportunity = opportunity,
+                fromStage = previousStage,
+                fromStageName = previousStage?.name,
+                toStage = stage,
+                toStageName = stage.name,
+                changedBy = users.getReferenceById(userId),
             ),
         )
     }
