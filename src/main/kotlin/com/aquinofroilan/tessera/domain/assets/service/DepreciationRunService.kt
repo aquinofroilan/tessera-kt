@@ -79,8 +79,8 @@ class DepreciationRunService(
                         runId = existing?.id ?: PLACEHOLDER_RUN_ID,
                         assetId = asset.id,
                         depreciationAmount = amount,
-                        debitAccountId = asset.depreciationExpenseAccountId?.let { UUID.fromString(it) },
-                        creditAccountId = asset.accumulatedDepreciationAccountId?.let { UUID.fromString(it) },
+                        debitAccountId = asset.depreciationExpenseAccountId,
+                        creditAccountId = asset.accumulatedDepreciationAccountId,
                     )
                 }
 
