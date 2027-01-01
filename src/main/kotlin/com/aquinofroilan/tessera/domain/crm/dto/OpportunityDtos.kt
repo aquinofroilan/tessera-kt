@@ -2,6 +2,7 @@ package com.aquinofroilan.tessera.domain.crm.dto
 
 import com.aquinofroilan.tessera.domain.crm.model.Opportunity
 import com.aquinofroilan.tessera.domain.crm.model.OpportunityStatus
+import com.aquinofroilan.tessera.domain.crm.model.Pipeline
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.PositiveOrZero
@@ -24,6 +25,7 @@ data class CreateOpportunityRequest(
     val expectedCloseDate: LocalDate? = null,
     val ownerUserId: UUID? = null,
     val notes: String? = null,
+    val pipelineId: UUID? = null,
 )
 
 data class UpdateOpportunityRequest(
@@ -44,12 +46,19 @@ data class CloseOpportunityRequest(
     val notes: String? = null,
 )
 
+data class MoveOpportunityPipelineRequest(
+    val pipelineId: UUID,
+    val stageId: UUID,
+)
+
 data class OpportunityResponse(
     val id: UUID,
     val name: String,
     val customerId: UUID,
     val primaryContactId: UUID?,
     val stageId: UUID,
+    val pipelineId: UUID,
+    val pipelineName: String,
     val amount: BigDecimal,
     val currency: String,
     val expectedCloseDate: LocalDate?,
@@ -59,20 +68,24 @@ data class OpportunityResponse(
     val notes: String?,
 ) {
     companion object {
-        fun from(o: Opportunity) =
-            OpportunityResponse(
-                id = o.id,
-                name = o.name,
-                customerId = o.customerId,
-                primaryContactId = o.primaryContactId,
-                stageId = o.stageId,
-                amount = o.amount,
-                currency = o.currency,
-                expectedCloseDate = o.expectedCloseDate,
-                status = o.status,
-                ownerUserId = o.ownerUserId,
-                sourceLeadId = o.sourceLeadId,
-                notes = o.notes,
-            )
+        fun from(
+            o: Opportunity,
+            pipeline: Pipeline,
+        ) = OpportunityResponse(
+            id = o.id,
+            name = o.name,
+            customerId = o.customerId,
+            primaryContactId = o.primaryContactId,
+            stageId = o.stageId,
+            pipelineId = pipeline.id,
+            pipelineName = pipeline.name,
+            amount = o.amount,
+            currency = o.currency,
+            expectedCloseDate = o.expectedCloseDate,
+            status = o.status,
+            ownerUserId = o.ownerUserId,
+            sourceLeadId = o.sourceLeadId,
+            notes = o.notes,
+        )
     }
 }

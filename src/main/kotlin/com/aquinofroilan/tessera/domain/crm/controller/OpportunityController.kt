@@ -4,7 +4,7 @@ import com.aquinofroilan.tessera.annotation.LogLevel
 import com.aquinofroilan.tessera.annotation.Loggable
 import com.aquinofroilan.tessera.domain.crm.dto.CloseOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
-import com.aquinofroilan.tessera.domain.crm.dto.OpportunityResponse
+import com.aquinofroilan.tessera.domain.crm.dto.MoveOpportunityPipelineRequest
 import com.aquinofroilan.tessera.domain.crm.dto.OpportunityStageEventResponse
 import com.aquinofroilan.tessera.domain.crm.dto.UpdateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.model.OpportunityStatus
@@ -44,7 +44,7 @@ class OpportunityController(
         @Valid @RequestBody request: CreateOpportunityRequest,
     ): ResponseEntity<Any> {
         val opp = opportunityService.createOpportunity(request, orgId, userId)
-        return ResponseEntity.status(HttpStatus.CREATED).body(OpportunityResponse.from(opp))
+        return ResponseEntity.status(HttpStatus.CREATED).body(opportunityService.response(opp))
     }
 
     @GetMapping
@@ -55,6 +55,7 @@ class OpportunityController(
         @RequestParam(required = false) customerId: UUID?,
         @RequestParam(required = false) stageId: UUID?,
         @RequestParam(required = false) ownerUserId: UUID?,
+        @RequestParam(required = false) pipelineId: UUID?,
     ): ResponseEntity<Any> {
         val parsed =
             if (status != null) {
@@ -66,11 +67,8 @@ class OpportunityController(
             } else {
                 null
             }
-        return ResponseEntity.ok(
-            opportunityService
-                .listOpportunities(orgId, parsed, customerId, stageId, ownerUserId)
-                .map { OpportunityResponse.from(it) },
-        )
+        val opportunities = opportunityService.listOpportunities(orgId, parsed, customerId, stageId, ownerUserId, pipelineId)
+        return ResponseEntity.ok(opportunityService.responses(opportunities, orgId))
     }
 
     @GetMapping("/{id}")
@@ -78,7 +76,7 @@ class OpportunityController(
     fun get(
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
-    ): ResponseEntity<Any> = ResponseEntity.ok(OpportunityResponse.from(opportunityService.getOpportunity(id, orgId)))
+    ): ResponseEntity<Any> = ResponseEntity.ok(opportunityService.response(opportunityService.getOpportunity(id, orgId)))
 
     @GetMapping("/{id}/stage-history")
     @PreAuthorize("hasAuthority('crm:read')")
@@ -97,7 +95,8 @@ class OpportunityController(
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
         @Valid @RequestBody request: UpdateOpportunityRequest,
-    ): ResponseEntity<Any> = ResponseEntity.ok(OpportunityResponse.from(opportunityService.updateOpportunity(id, request, orgId, userId)))
+    ): ResponseEntity<Any> =
+        ResponseEntity.ok(opportunityService.response(opportunityService.updateOpportunity(id, request, orgId, userId)))
 
     @PostMapping("/{id}/close")
     @PreAuthorize("hasAuthority('crm:write')")
@@ -106,7 +105,16 @@ class OpportunityController(
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
         @Valid @RequestBody request: CloseOpportunityRequest,
-    ): ResponseEntity<Any> = ResponseEntity.ok(OpportunityResponse.from(opportunityService.closeOpportunity(id, request, orgId, userId)))
+    ): ResponseEntity<Any> = ResponseEntity.ok(opportunityService.response(opportunityService.closeOpportunity(id, request, orgId, userId)))
+
+    @PostMapping("/{id}/move-pipeline")
+    @PreAuthorize("hasAuthority('crm:write')")
+    fun movePipeline(
+        @CurrentUserId userId: UUID,
+        @CurrentOrganizationId orgId: UUID,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: MoveOpportunityPipelineRequest,
+    ): ResponseEntity<Any> = ResponseEntity.ok(opportunityService.response(opportunityService.moveToPipeline(id, request, orgId, userId)))
 
     @PostMapping("/{id}/abandon")
     @PreAuthorize("hasAuthority('crm:write')")
@@ -114,5 +122,5 @@ class OpportunityController(
         @CurrentUserId userId: UUID,
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
-    ): ResponseEntity<Any> = ResponseEntity.ok(OpportunityResponse.from(opportunityService.abandonOpportunity(id, orgId, userId)))
+    ): ResponseEntity<Any> = ResponseEntity.ok(opportunityService.response(opportunityService.abandonOpportunity(id, orgId, userId)))
 }

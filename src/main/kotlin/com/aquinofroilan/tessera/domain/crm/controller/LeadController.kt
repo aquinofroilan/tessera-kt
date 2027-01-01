@@ -5,10 +5,10 @@ import com.aquinofroilan.tessera.annotation.Loggable
 import com.aquinofroilan.tessera.domain.crm.dto.ConvertLeadRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateLeadRequest
 import com.aquinofroilan.tessera.domain.crm.dto.LeadResponse
-import com.aquinofroilan.tessera.domain.crm.dto.OpportunityResponse
 import com.aquinofroilan.tessera.domain.crm.dto.UpdateLeadRequest
 import com.aquinofroilan.tessera.domain.crm.model.LeadStatus
 import com.aquinofroilan.tessera.domain.crm.service.LeadService
+import com.aquinofroilan.tessera.domain.crm.service.OpportunityService
 import com.aquinofroilan.tessera.security.AuthenticationContext
 import com.aquinofroilan.tessera.security.CurrentOrganizationId
 import com.aquinofroilan.tessera.security.CurrentUserId
@@ -32,6 +32,7 @@ import java.util.UUID
 @Loggable(logParameters = false, logReturnValue = false, level = LogLevel.INFO)
 class LeadController(
     private val leadService: LeadService,
+    private val opportunityService: OpportunityService,
     private val authContext: AuthenticationContext,
 ) {
     @PostMapping
@@ -92,7 +93,7 @@ class LeadController(
         return ResponseEntity.ok(
             mapOf(
                 "lead" to LeadResponse.from(lead),
-                "opportunity" to OpportunityResponse.from(opportunity),
+                "opportunity" to opportunityService.response(opportunity),
             ),
         )
     }

@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.crm.repository
 
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
+import com.aquinofroilan.tessera.domain.crm.service.PipelineService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -20,6 +21,9 @@ class PipelineStageAuditingIT {
 
     @Autowired
     private lateinit var pipelineStageRepository: PipelineStageRepository
+
+    @Autowired
+    private lateinit var pipelines: PipelineService
 
     @Test
     fun `creating a stage sets its audit timestamps and editing preserves its creation time`() {
@@ -42,7 +46,12 @@ class PipelineStageAuditingIT {
 
         val stage =
             pipelineStageRepository.saveAndFlush(
-                PipelineStage(organizationId = organizationId, code = "DISCOVERY", name = "Discovery"),
+                PipelineStage(
+                    organizationId = organizationId,
+                    pipeline = pipelines.defaultPipeline(organizationId),
+                    code = "DISCOVERY",
+                    name = "Discovery",
+                ),
             )
         val createdAt =
             jdbcTemplate.queryForObject(

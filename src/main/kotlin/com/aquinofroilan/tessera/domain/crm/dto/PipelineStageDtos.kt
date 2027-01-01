@@ -48,6 +48,7 @@ data class UpdatePipelineStageRequest(
 
 data class PipelineStageResponse(
     val id: UUID,
+    val pipelineId: UUID,
     val code: String,
     val name: String,
     val description: String?,
@@ -67,6 +68,7 @@ data class PipelineStageResponse(
         fun from(s: PipelineStage) =
             PipelineStageResponse(
                 id = s.id,
+                pipelineId = s.pipeline.id,
                 code = s.code,
                 name = s.name,
                 description = s.description,
