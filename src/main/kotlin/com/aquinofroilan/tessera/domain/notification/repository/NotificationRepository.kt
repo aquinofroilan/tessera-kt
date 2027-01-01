@@ -10,12 +10,12 @@ import java.time.LocalDateTime
 
 @Repository
 interface NotificationRepository : JpaRepository<Notification, java.util.UUID> {
-    fun findByRecipientUserIdAndOrganizationIdOrderByCreatedAtDesc(
+    fun findByRecipientUserIdAndOrganizationIdAndInAppTrueOrderByCreatedAtDesc(
         recipientUserId: java.util.UUID,
         organizationId: java.util.UUID,
     ): List<Notification>
 
-    fun countByRecipientUserIdAndOrganizationIdAndReadAtIsNull(
+    fun countByRecipientUserIdAndOrganizationIdAndInAppTrueAndReadAtIsNull(
         recipientUserId: java.util.UUID,
         organizationId: java.util.UUID,
     ): Long
@@ -27,6 +27,7 @@ interface NotificationRepository : JpaRepository<Notification, java.util.UUID> {
            SET n.readAt = :readAt
          WHERE n.recipientUserId = :recipientUserId
            AND n.organizationId = :organizationId
+           AND n.inApp = true
            AND n.readAt IS NULL
         """,
     )

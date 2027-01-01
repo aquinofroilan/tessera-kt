@@ -2,6 +2,7 @@ package com.aquinofroilan.tessera.domain.notification.service
 
 import com.aquinofroilan.tessera.domain.notification.dto.CreateNotificationRequest
 import com.aquinofroilan.tessera.domain.notification.model.Notification
+import com.aquinofroilan.tessera.domain.notification.model.NotificationChannel
 import com.aquinofroilan.tessera.domain.notification.repository.NotificationRepository
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.springframework.stereotype.Service
@@ -24,12 +25,14 @@ class NotificationService(
     private val emailEnqueuer: NotificationEmailEnqueuer,
     private val webhookEnqueuer: NotificationWebhookEnqueuer,
     private val streamRegistry: NotificationStreamRegistry,
+    private val preferenceService: NotificationPreferenceService,
 ) {
     @Transactional
     fun publish(
         request: CreateNotificationRequest,
         organizationId: UUID,
     ): Notification {
+        val inApp = preferenceService.isEnabled(request.recipientUserId, organizationId, request.kind, NotificationChannel.IN_APP)
         val saved =
             notificationRepository.save(
                 Notification(
@@ -40,13 +43,16 @@ class NotificationService(
                     title = request.title,
                     body = request.body,
                     link = request.link,
+                    inApp = inApp,
                 ),
             )
         emailEnqueuer.enqueue(saved)
         webhookEnqueuer.enqueue(saved)
-        val unread = unreadCountFor(saved.recipientUserId, saved.organizationId)
-        streamRegistry.broadcastNotification(saved.recipientUserId, saved.organizationId, saved)
-        streamRegistry.broadcastUnread(saved.recipientUserId, saved.organizationId, unread)
+        if (inApp) {
+            val unread = unreadCountFor(saved.recipientUserId, saved.organizationId)
+            streamRegistry.broadcastNotification(saved.recipientUserId, saved.organizationId, saved)
+            streamRegistry.broadcastUnread(saved.recipientUserId, saved.organizationId, unread)
+        }
         return saved
     }
 
@@ -54,7 +60,7 @@ class NotificationService(
         recipientUserId: UUID,
         organizationId: UUID,
     ): List<Notification> =
-        notificationRepository.findByRecipientUserIdAndOrganizationIdOrderByCreatedAtDesc(
+        notificationRepository.findByRecipientUserIdAndOrganizationIdAndInAppTrueOrderByCreatedAtDesc(
             recipientUserId,
             organizationId,
         )
@@ -63,7 +69,7 @@ class NotificationService(
         recipientUserId: UUID,
         organizationId: UUID,
     ): Long =
-        notificationRepository.countByRecipientUserIdAndOrganizationIdAndReadAtIsNull(
+        notificationRepository.countByRecipientUserIdAndOrganizationIdAndInAppTrueAndReadAtIsNull(
             recipientUserId,
             organizationId,
         )
@@ -80,7 +86,7 @@ class NotificationService(
             }
         // Same guard pattern as the other org-scoped lookups: cross-tenant or
         // wrong-recipient access surfaces as "not found".
-        if (notification.organizationId != organizationId || notification.recipientUserId != recipientUserId) {
+        if (notification.organizationId != organizationId || notification.recipientUserId != recipientUserId || !notification.inApp) {
             throw ResourceNotFoundException("Notification $id not found")
         }
         if (notification.readAt != null) return notification

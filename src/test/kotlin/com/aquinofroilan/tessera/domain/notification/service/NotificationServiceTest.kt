@@ -3,6 +3,7 @@ package com.aquinofroilan.tessera.domain.notification.service
 import com.aquinofroilan.tessera.domain.notification.dto.CreateNotificationRequest
 import com.aquinofroilan.tessera.domain.notification.model.Notification
 import com.aquinofroilan.tessera.domain.notification.model.NotificationCategory
+import com.aquinofroilan.tessera.domain.notification.model.NotificationChannel
 import com.aquinofroilan.tessera.domain.notification.repository.NotificationRepository
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.assertj.core.api.Assertions.assertThat
@@ -35,7 +36,10 @@ class NotificationServiceTest {
         webhookEnqueuer = mock(NotificationWebhookEnqueuer::class.java)
         streamRegistry = mock(NotificationStreamRegistry::class.java)
         whenever(repository.save(any<Notification>())).thenAnswer { it.arguments[0] }
-        service = NotificationService(repository, emailEnqueuer, webhookEnqueuer, streamRegistry)
+        val preferences = mock(NotificationPreferenceService::class.java)
+        whenever(preferences.isEnabled(eq(userId), eq(orgId), any(), eq(NotificationChannel.IN_APP))).thenReturn(true)
+        whenever(preferences.isEnabled(userId, orgId, "opted.out", NotificationChannel.IN_APP)).thenReturn(false)
+        service = NotificationService(repository, emailEnqueuer, webhookEnqueuer, streamRegistry, preferences)
     }
 
     @Test
@@ -69,7 +73,7 @@ class NotificationServiceTest {
                 notification(java.util.UUID.fromString("00000000-0000-0000-0000-000000000011")),
             )
         whenever(
-            repository.findByRecipientUserIdAndOrganizationIdOrderByCreatedAtDesc(userId, orgId),
+            repository.findByRecipientUserIdAndOrganizationIdAndInAppTrueOrderByCreatedAtDesc(userId, orgId),
         ).thenReturn(rows)
 
         assertThat(service.listFor(userId, orgId)).isEqualTo(rows)
@@ -78,10 +82,21 @@ class NotificationServiceTest {
     @Test
     fun `unreadCountFor returns the repo count`() {
         whenever(
-            repository.countByRecipientUserIdAndOrganizationIdAndReadAtIsNull(userId, orgId),
+            repository.countByRecipientUserIdAndOrganizationIdAndInAppTrueAndReadAtIsNull(userId, orgId),
         ).thenReturn(7L)
 
         assertThat(service.unreadCountFor(userId, orgId)).isEqualTo(7L)
+    }
+
+    @Test
+    fun `in-app opt out suppresses live updates while allowing email and webhooks`() {
+        val saved = service.publish(CreateNotificationRequest(userId, NotificationCategory.INFO, "opted.out", "Title"), orgId)
+
+        assertThat(saved.inApp).isFalse()
+        verify(emailEnqueuer).enqueue(saved)
+        verify(webhookEnqueuer).enqueue(saved)
+        verify(streamRegistry, never()).broadcastNotification(any(), any(), any())
+        verify(streamRegistry, never()).broadcastUnread(any(), any(), any())
     }
 
     @Test

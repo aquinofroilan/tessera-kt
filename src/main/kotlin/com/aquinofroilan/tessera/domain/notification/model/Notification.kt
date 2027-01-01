@@ -39,7 +39,9 @@ data class Notification(
     val link: String? = null,
     @Column(name = "read_at")
     val readAt: LocalDateTime? = null,
+    @Column(name = "in_app", nullable = false, updatable = false)
+    val inApp: Boolean = true,
     @CreatedDate
     @Column(name = "created_at", updatable = false)
-    val createdAt: LocalDateTime? = null,
+    var createdAt: LocalDateTime? = null,
 )
