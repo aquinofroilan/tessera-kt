@@ -47,7 +47,7 @@ class AssetRevaluationService(
         }
 
         val assetAccountId =
-            asset.assetAccountId?.let { UUID.fromString(it) }
+            asset.assetAccountId
                 ?: throw BusinessRuleException("Asset does not have an asset account configured")
 
         val revaluationAccountId = request.revaluationAccountId!!

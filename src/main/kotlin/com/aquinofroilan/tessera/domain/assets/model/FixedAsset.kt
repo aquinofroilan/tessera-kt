@@ -55,11 +55,11 @@ data class FixedAsset(
     @Column(name = "accumulated_depreciation")
     var accumulatedDepreciation: BigDecimal = BigDecimal.ZERO,
     @Column(name = "asset_account_id", columnDefinition = "uuid")
-    var assetAccountId: String? = null,
+    var assetAccountId: UUID? = null,
     @Column(name = "accumulated_depreciation_account_id", columnDefinition = "uuid")
-    var accumulatedDepreciationAccountId: String? = null,
+    var accumulatedDepreciationAccountId: UUID? = null,
     @Column(name = "depreciation_expense_account_id", columnDefinition = "uuid")
-    var depreciationExpenseAccountId: String? = null,
+    var depreciationExpenseAccountId: UUID? = null,
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     var createdAt: LocalDateTime? = null,

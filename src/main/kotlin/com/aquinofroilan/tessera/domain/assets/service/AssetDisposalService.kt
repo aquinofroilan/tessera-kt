@@ -110,10 +110,10 @@ class AssetDisposalService(
         val asset = fixedAssetService.getAsset(disposal.assetId, organizationId)
 
         val assetAccountId =
-            asset.assetAccountId?.let { UUID.fromString(it) }
+            asset.assetAccountId
                 ?: throw BusinessRuleException("Asset ${asset.assetNumber} has no asset GL account configured")
         val accumulatedAccountId =
-            asset.accumulatedDepreciationAccountId?.let { UUID.fromString(it) }
+            asset.accumulatedDepreciationAccountId
                 ?: throw BusinessRuleException("Asset ${asset.assetNumber} has no accumulated-depreciation GL account configured")
         val gainLossAccountId =
             disposal.gainLossAccountId

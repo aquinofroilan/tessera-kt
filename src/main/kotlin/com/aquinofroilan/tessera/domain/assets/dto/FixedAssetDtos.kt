@@ -34,9 +34,9 @@ data class CreateFixedAssetRequest(
     val location: String? = null,
     @field:Size(max = 100)
     val serialNumber: String? = null,
-    val assetAccountId: String? = null,
-    val accumulatedDepreciationAccountId: String? = null,
-    val depreciationExpenseAccountId: String? = null,
+    val assetAccountId: UUID? = null,
+    val accumulatedDepreciationAccountId: UUID? = null,
+    val depreciationExpenseAccountId: UUID? = null,
 )
 
 data class UpdateFixedAssetRequest(
@@ -49,9 +49,9 @@ data class UpdateFixedAssetRequest(
     val location: String? = null,
     @field:Size(max = 100)
     val serialNumber: String? = null,
-    val assetAccountId: String? = null,
-    val accumulatedDepreciationAccountId: String? = null,
-    val depreciationExpenseAccountId: String? = null,
+    val assetAccountId: UUID? = null,
+    val accumulatedDepreciationAccountId: UUID? = null,
+    val depreciationExpenseAccountId: UUID? = null,
 )
 
 data class FixedAssetResponse(
@@ -70,9 +70,9 @@ data class FixedAssetResponse(
     val status: AssetStatus,
     val accumulatedDepreciation: BigDecimal,
     val netBookValue: BigDecimal,
-    val assetAccountId: String?,
-    val accumulatedDepreciationAccountId: String?,
-    val depreciationExpenseAccountId: String?,
+    val assetAccountId: UUID?,
+    val accumulatedDepreciationAccountId: UUID?,
+    val depreciationExpenseAccountId: UUID?,
     val organizationId: UUID,
     val createdAt: String?,
     val updatedAt: String?,
