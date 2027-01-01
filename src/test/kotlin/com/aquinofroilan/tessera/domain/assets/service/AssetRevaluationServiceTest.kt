@@ -66,7 +66,7 @@ class AssetRevaluationServiceTest {
                 acquisitionDate = LocalDate.now().minusYears(5),
                 acquisitionCost = BigDecimal("100000.00"),
                 usefulLifeMonths = 360,
-                assetAccountId = assetAccountId.toString(),
+                assetAccountId = assetAccountId,
                 status = AssetStatus.ACTIVE,
             )
 
