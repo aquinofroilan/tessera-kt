@@ -139,6 +139,7 @@ class PurchaseRequestServiceTest {
         assertThat(pr.prNumber).isEqualTo("PR-0001")
         assertThat(pr.lines).hasSize(1)
         assertThat(pr.lines[0].productSku).isEqualTo("SKU-1")
+        assertThat(pr.lines[0].purchaseRequest).isSameAs(pr)
     }
 
     @Test
