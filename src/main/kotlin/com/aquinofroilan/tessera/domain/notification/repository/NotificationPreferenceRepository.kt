@@ -7,7 +7,7 @@ import org.springframework.stereotype.Repository
 import java.util.Optional
 
 @Repository
-interface NotificationPreferenceRepository : JpaRepository<NotificationPreference, String> {
+interface NotificationPreferenceRepository : JpaRepository<NotificationPreference, java.util.UUID> {
     fun findByUserIdAndOrganizationId(
         userId: java.util.UUID,
         organizationId: java.util.UUID,

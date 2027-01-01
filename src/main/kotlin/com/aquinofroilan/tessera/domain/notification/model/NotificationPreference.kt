@@ -24,7 +24,7 @@ enum class NotificationChannel {
 data class NotificationPreference(
     @Id
     @Column(columnDefinition = "uuid")
-    val id: String = UUID.randomUUID().toString(),
+    val id: UUID = UUID.randomUUID(),
     @Column(name = "organization_id", columnDefinition = "uuid")
     val organizationId: java.util.UUID,
     @Column(name = "user_id", columnDefinition = "uuid")
@@ -34,9 +34,9 @@ data class NotificationPreference(
     val channel: NotificationChannel,
     val enabled: Boolean = true,
     @CreatedDate
-    @Column(name = "created_at", updatable = false)
-    val createdAt: LocalDateTime? = null,
+    @Column(name = "created_at", nullable = false, updatable = false)
+    var createdAt: LocalDateTime? = null,
     @LastModifiedDate
     @Column(name = "updated_at")
-    val updatedAt: LocalDateTime? = null,
+    var updatedAt: LocalDateTime? = null,
 )
