@@ -7,6 +7,7 @@ import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.model.Contact
 import com.aquinofroilan.tessera.domain.crm.model.Opportunity
 import com.aquinofroilan.tessera.domain.crm.model.OpportunityStatus
+import com.aquinofroilan.tessera.domain.crm.model.Pipeline
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
 import com.aquinofroilan.tessera.domain.crm.repository.OpportunityRepository
 import com.aquinofroilan.tessera.domain.crm.repository.OpportunityStageHistoryRepository
@@ -37,6 +38,7 @@ class OpportunityServiceTest {
     private lateinit var service: OpportunityService
 
     private val orgId = java.util.UUID.randomUUID()
+    private val pipeline = Pipeline(organization = mock(Organizations::class.java), name = "Default", isDefault = true)
     private val userId = java.util.UUID.randomUUID()
     private val customerId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000003")
     private val openStageId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000004")
@@ -48,6 +50,7 @@ class OpportunityServiceTest {
         customerService = mock(CustomerService::class.java)
         contactService = mock(ContactService::class.java)
         stageService = mock(PipelineStageService::class.java)
+        whenever(stageService.resolvePipeline(orgId, null)).thenReturn(pipeline)
         orgRepository = mock(OrganizationRepository::class.java)
         whenever(repository.save(any<Opportunity>())).thenAnswer { it.arguments[0] }
         whenever(customerService.getCustomer(customerId, orgId)).thenReturn(
@@ -186,6 +189,7 @@ class OpportunityServiceTest {
     ) = PipelineStage(
         id = id,
         organizationId = orgId,
+        pipeline = pipeline,
         code = code,
         name = code,
         sortOrder = 10,

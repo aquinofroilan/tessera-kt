@@ -4,10 +4,15 @@ import com.aquinofroilan.tessera.domain.crm.dto.CloseOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.ConvertLeadRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateLeadRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
+import com.aquinofroilan.tessera.domain.crm.dto.CreatePipelineStageRequest
+import com.aquinofroilan.tessera.domain.crm.dto.MoveOpportunityPipelineRequest
 import com.aquinofroilan.tessera.domain.crm.dto.UpdateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
 import com.aquinofroilan.tessera.domain.crm.service.LeadService
 import com.aquinofroilan.tessera.domain.crm.service.OpportunityService
+import com.aquinofroilan.tessera.domain.crm.service.PipelineService
+import com.aquinofroilan.tessera.domain.crm.service.PipelineStageService
+import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
@@ -38,6 +43,12 @@ class OpportunityAuditingIT {
 
     @Autowired
     private lateinit var opportunities: OpportunityService
+
+    @Autowired
+    private lateinit var pipelines: PipelineService
+
+    @Autowired
+    private lateinit var stageService: PipelineStageService
 
     @Autowired
     private lateinit var leads: LeadService
@@ -74,9 +85,14 @@ class OpportunityAuditingIT {
             customerId,
             organizationId,
         )
-        val stage = stages.saveAndFlush(PipelineStage(organizationId = organizationId, code = "DISCOVERY", name = "Discovery"))
-        val proposal = stages.saveAndFlush(PipelineStage(organizationId = organizationId, code = "PROPOSAL", name = "Proposal"))
-        val won = stages.saveAndFlush(PipelineStage(organizationId = organizationId, code = "WON", name = "Won", isWon = true))
+        val pipeline = pipelines.defaultPipeline(organizationId)
+        val stage =
+            stages.saveAndFlush(PipelineStage(organizationId = organizationId, pipeline = pipeline, code = "DISCOVERY", name = "Discovery"))
+        val proposal =
+            stages.saveAndFlush(PipelineStage(organizationId = organizationId, pipeline = pipeline, code = "PROPOSAL", name = "Proposal"))
+        val won =
+            stages
+                .saveAndFlush(PipelineStage(organizationId = organizationId, pipeline = pipeline, code = "WON", name = "Won", isWon = true))
 
         val opportunity =
             opportunities.createOpportunity(
@@ -142,6 +158,41 @@ class OpportunityAuditingIT {
         assertThat(conversion.fromStage).isNull()
         assertThat(conversion.toStage.id).isEqualTo(stage.id)
         assertThat(conversion.changedBy.id).isEqualTo(userId)
+
+        val renewals = pipelines.create(organizationId, "Renewals")
+        val renewalStage =
+            stageService.createStage(
+                CreatePipelineStageRequest(code = "DISCOVERY", name = "Renewal discovery"),
+                organizationId,
+                renewals.id,
+            )
+        assertThat(stageService.listStages(organizationId, true).map { it.id }).doesNotContain(renewalStage.id)
+        assertThat(stageService.listStages(organizationId, true, renewals.id).map { it.id }).containsExactly(renewalStage.id)
+        assertThatThrownBy {
+            pipelines.get(renewals.id, UUID.randomUUID())
+        }.isInstanceOf(ResourceNotFoundException::class.java)
+        assertThatThrownBy {
+            opportunities.updateOpportunity(converted.id, UpdateOpportunityRequest(stageId = renewalStage.id), organizationId, userId)
+        }.isInstanceOf(BusinessRuleException::class.java)
+        val moved =
+            opportunities.moveToPipeline(
+                converted.id,
+                MoveOpportunityPipelineRequest(renewals.id, renewalStage.id),
+                organizationId,
+                userId,
+            )
+        assertThat(opportunities.response(moved).pipelineName).isEqualTo("Renewals")
+        assertThat(opportunities.listOpportunities(organizationId, null, null, null, null).map { it.id })
+            .containsExactly(opportunity.id)
+        val renewalDeals = opportunities.listOpportunities(organizationId, null, customerId, null, null, renewals.id)
+        assertThat(opportunities.responses(renewalDeals, organizationId).single().pipelineId).isEqualTo(renewals.id)
+        val transfer = opportunities.listStageHistory(converted.id, organizationId, PageRequest.of(0, 2)).content.first()
+        assertThat(transfer.fromStage?.id).isEqualTo(stage.id)
+        assertThat(transfer.toStage.id).isEqualTo(renewalStage.id)
+
+        pipelines.update(renewals.id, organizationId, null, false)
+        assertThat(stageService.listStages(organizationId, true, renewals.id)).isEmpty()
+        assertThat(opportunities.getOpportunity(converted.id, organizationId).stageId).isEqualTo(renewalStage.id)
 
         TestTransaction.flagForRollback()
         TestTransaction.end()

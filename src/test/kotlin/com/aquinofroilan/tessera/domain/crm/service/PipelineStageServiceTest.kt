@@ -2,8 +2,10 @@ package com.aquinofroilan.tessera.domain.crm.service
 
 import com.aquinofroilan.tessera.domain.crm.dto.CreatePipelineStageRequest
 import com.aquinofroilan.tessera.domain.crm.dto.UpdatePipelineStageRequest
+import com.aquinofroilan.tessera.domain.crm.model.Pipeline
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
 import com.aquinofroilan.tessera.domain.crm.repository.PipelineStageRepository
+import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -21,19 +23,22 @@ class PipelineStageServiceTest {
     private lateinit var service: PipelineStageService
 
     private val orgId = UUID.randomUUID()
+    private val pipeline = Pipeline(organization = mock(Organizations::class.java), name = "Default", isDefault = true)
 
     @BeforeEach
     fun setup() {
         repository = mock(PipelineStageRepository::class.java)
         whenever(repository.save(any<PipelineStage>())).thenAnswer { it.arguments[0] }
-        whenever(repository.findByOrganizationIdAndCode(any(), any())).thenReturn(Optional.empty())
-        whenever(repository.findByOrganizationIdOrderBySortOrderAsc(any())).thenReturn(emptyList())
-        service = PipelineStageService(repository)
+        whenever(repository.saveAndFlush(any<PipelineStage>())).thenAnswer { it.arguments[0] }
+        whenever(repository.findByPipelineIdOrderBySortOrderAscIdAsc(any())).thenReturn(emptyList())
+        val pipelines = mock(PipelineService::class.java)
+        whenever(pipelines.defaultPipeline(orgId)).thenReturn(pipeline)
+        service = PipelineStageService(repository, pipelines)
     }
 
     @Test
     fun `create normalises code and auto-increments sort order by 10`() {
-        whenever(repository.findByOrganizationIdOrderBySortOrderAsc(orgId)).thenReturn(
+        whenever(repository.findByPipelineIdOrderBySortOrderAscIdAsc(pipeline.id)).thenReturn(
             listOf(stage("PROSPECT", 10), stage("QUALIFIED", 20)),
         )
         val s =
@@ -47,7 +52,7 @@ class PipelineStageServiceTest {
 
     @Test
     fun `create rejects duplicate code`() {
-        whenever(repository.findByOrganizationIdAndCode(orgId, "WON")).thenReturn(Optional.of(stage("WON", 100)))
+        whenever(repository.existsByPipelineIdAndCode(pipeline.id, "WON")).thenReturn(true)
         assertThatThrownBy {
             service.createStage(CreatePipelineStageRequest(code = "WON", name = "Won"), orgId)
         }.isInstanceOf(BusinessRuleException::class.java)
@@ -77,6 +82,7 @@ class PipelineStageServiceTest {
         sortOrder: Int,
     ) = PipelineStage(
         organizationId = orgId,
+        pipeline = pipeline,
         code = code,
         name = code,
         sortOrder = sortOrder,
