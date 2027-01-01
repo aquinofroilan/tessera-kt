@@ -5,6 +5,7 @@ import com.aquinofroilan.tessera.domain.crm.dto.UpdatePipelineStageRequest
 import com.aquinofroilan.tessera.domain.crm.model.Pipeline
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
 import com.aquinofroilan.tessera.domain.crm.repository.PipelineStageRepository
+import com.aquinofroilan.tessera.domain.organization.model.Organizations
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -22,7 +23,7 @@ class PipelineStageServiceTest {
     private lateinit var service: PipelineStageService
 
     private val orgId = UUID.randomUUID()
-    private val pipeline = Pipeline(orgId, "Default", isDefault = true)
+    private val pipeline = Pipeline(organization = mock(Organizations::class.java), name = "Default", isDefault = true)
 
     @BeforeEach
     fun setup() {

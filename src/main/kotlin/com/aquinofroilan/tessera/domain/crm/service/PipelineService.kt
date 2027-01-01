@@ -2,6 +2,7 @@ package com.aquinofroilan.tessera.domain.crm.service
 
 import com.aquinofroilan.tessera.domain.crm.model.Pipeline
 import com.aquinofroilan.tessera.domain.crm.repository.PipelineRepository
+import com.aquinofroilan.tessera.domain.organization.repository.OrganizationRepository
 import com.aquinofroilan.tessera.exception.BusinessRuleException
 import com.aquinofroilan.tessera.exception.ResourceNotFoundException
 import org.springframework.dao.DataIntegrityViolationException
@@ -12,12 +13,13 @@ import java.util.UUID
 @Service
 class PipelineService(
     private val pipelines: PipelineRepository,
+    private val organizations: OrganizationRepository,
 ) {
     @Transactional
     fun defaultPipeline(organizationId: UUID): Pipeline {
-        pipelines.findByOrganizationIdAndIsDefaultTrue(organizationId)?.let { return it }
+        pipelines.findByOrganizationUuidAndIsDefaultTrue(organizationId)?.let { return it }
         pipelines.insertDefault(organizationId)
-        return checkNotNull(pipelines.findByOrganizationIdAndIsDefaultTrue(organizationId))
+        return checkNotNull(pipelines.findByOrganizationUuidAndIsDefaultTrue(organizationId))
     }
 
     @Transactional
@@ -27,7 +29,7 @@ class PipelineService(
     ): List<Pipeline> {
         defaultPipeline(organizationId)
         return pipelines
-            .findByOrganizationIdOrderByIsDefaultDescNameAsc(organizationId)
+            .findByOrganizationUuidOrderByIsDefaultDescNameAsc(organizationId)
             .filter { !activeOnly || it.isActive }
     }
 
@@ -35,7 +37,7 @@ class PipelineService(
         id: UUID,
         organizationId: UUID,
     ): Pipeline =
-        pipelines.findByIdAndOrganizationId(id, organizationId)
+        pipelines.findByIdAndOrganizationUuid(id, organizationId)
             ?: throw ResourceNotFoundException("Pipeline not found: $id")
 
     @Transactional
@@ -44,7 +46,7 @@ class PipelineService(
         name: String,
     ): Pipeline {
         defaultPipeline(organizationId)
-        return save(Pipeline(organizationId = organizationId, name = cleanName(name)))
+        return save(Pipeline(organization = organizations.getReferenceById(organizationId), name = cleanName(name)))
     }
 
     @Transactional

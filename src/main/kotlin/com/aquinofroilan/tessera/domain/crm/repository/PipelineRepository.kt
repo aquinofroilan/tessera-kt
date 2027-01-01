@@ -7,14 +7,14 @@ import org.springframework.data.jpa.repository.Query
 import java.util.UUID
 
 interface PipelineRepository : JpaRepository<Pipeline, UUID> {
-    fun findByIdAndOrganizationId(
+    fun findByIdAndOrganizationUuid(
         id: UUID,
         organizationId: UUID,
     ): Pipeline?
 
-    fun findByOrganizationIdAndIsDefaultTrue(organizationId: UUID): Pipeline?
+    fun findByOrganizationUuidAndIsDefaultTrue(organizationId: UUID): Pipeline?
 
-    fun findByOrganizationIdOrderByIsDefaultDescNameAsc(organizationId: UUID): List<Pipeline>
+    fun findByOrganizationUuidOrderByIsDefaultDescNameAsc(organizationId: UUID): List<Pipeline>
 
     @Modifying
     @Query(

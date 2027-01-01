@@ -4,6 +4,7 @@ import com.aquinofroilan.tessera.domain.crm.model.Pipeline
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.mock
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.util.UUID
@@ -16,7 +17,7 @@ class PipelineStageDtosTest {
             PipelineStageResponse.from(
                 PipelineStage(
                     organizationId = orgId,
-                    pipeline = Pipeline(orgId, "Default"),
+                    pipeline = Pipeline(organization = mock(), name = "Default"),
                     code = "WON",
                     name = "Closed won",
                     isWon = true,
