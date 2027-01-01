@@ -1,5 +1,6 @@
 package com.aquinofroilan.tessera.domain.crm.dto
 
+import com.aquinofroilan.tessera.domain.crm.model.Pipeline
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -10,10 +11,12 @@ import java.util.UUID
 class PipelineStageDtosTest {
     @Test
     fun `stage response includes the is prefix for boolean properties`() {
+        val orgId = UUID.randomUUID()
         val response =
             PipelineStageResponse.from(
                 PipelineStage(
-                    organizationId = UUID.randomUUID(),
+                    organizationId = orgId,
+                    pipeline = Pipeline(orgId, "Default"),
                     code = "WON",
                     name = "Closed won",
                     isWon = true,

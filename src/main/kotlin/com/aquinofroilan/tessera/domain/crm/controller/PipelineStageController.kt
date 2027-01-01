@@ -34,9 +34,10 @@ class PipelineStageController(
     @PreAuthorize("hasAuthority('crm:write')")
     fun create(
         @CurrentOrganizationId orgId: UUID,
+        @RequestParam(required = false) pipelineId: UUID?,
         @Valid @RequestBody request: CreatePipelineStageRequest,
     ): ResponseEntity<Any> {
-        val stage = pipelineStageService.createStage(request, orgId)
+        val stage = pipelineStageService.createStage(request, orgId, pipelineId)
         return ResponseEntity.status(HttpStatus.CREATED).body(PipelineStageResponse.from(stage))
     }
 
@@ -45,8 +46,9 @@ class PipelineStageController(
     fun list(
         @CurrentOrganizationId orgId: UUID,
         @RequestParam(required = false, defaultValue = "true") activeOnly: Boolean,
+        @RequestParam(required = false) pipelineId: UUID?,
     ): ResponseEntity<Any> {
-        val stages = pipelineStageService.listStages(orgId, activeOnly)
+        val stages = pipelineStageService.listStages(orgId, activeOnly, pipelineId)
         return ResponseEntity.ok(stages.map { PipelineStageResponse.from(it) })
     }
 
@@ -55,20 +57,23 @@ class PipelineStageController(
     fun get(
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
-    ): ResponseEntity<Any> = ResponseEntity.ok(PipelineStageResponse.from(pipelineStageService.getStage(id, orgId)))
+        @RequestParam(required = false) pipelineId: UUID?,
+    ): ResponseEntity<Any> = ResponseEntity.ok(PipelineStageResponse.from(pipelineStageService.getScopedStage(id, orgId, pipelineId)))
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('crm:write')")
     fun update(
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
+        @RequestParam(required = false) pipelineId: UUID?,
         @Valid @RequestBody request: UpdatePipelineStageRequest,
-    ): ResponseEntity<Any> = ResponseEntity.ok(PipelineStageResponse.from(pipelineStageService.updateStage(id, request, orgId)))
+    ): ResponseEntity<Any> = ResponseEntity.ok(PipelineStageResponse.from(pipelineStageService.updateStage(id, request, orgId, pipelineId)))
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('crm:write')")
     fun deactivate(
         @CurrentOrganizationId orgId: UUID,
         @PathVariable id: UUID,
-    ): ResponseEntity<Any> = ResponseEntity.ok(PipelineStageResponse.from(pipelineStageService.deactivateStage(id, orgId)))
+        @RequestParam(required = false) pipelineId: UUID?,
+    ): ResponseEntity<Any> = ResponseEntity.ok(PipelineStageResponse.from(pipelineStageService.deactivateStage(id, orgId, pipelineId)))
 }

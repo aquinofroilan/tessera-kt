@@ -3,6 +3,8 @@ package com.aquinofroilan.tessera.domain.crm.service
 import com.aquinofroilan.tessera.domain.auth.repository.UserRepository
 import com.aquinofroilan.tessera.domain.crm.dto.CloseOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.dto.CreateOpportunityRequest
+import com.aquinofroilan.tessera.domain.crm.dto.MoveOpportunityPipelineRequest
+import com.aquinofroilan.tessera.domain.crm.dto.OpportunityResponse
 import com.aquinofroilan.tessera.domain.crm.dto.OpportunityStageEventResponse
 import com.aquinofroilan.tessera.domain.crm.dto.UpdateOpportunityRequest
 import com.aquinofroilan.tessera.domain.crm.model.Opportunity
@@ -45,9 +47,8 @@ class OpportunityService(
             throw BusinessRuleException("Customer is inactive")
         }
         val stage = pipelineStageService.getStage(request.stageId, organizationId)
-        if (!stage.isActive) {
-            throw BusinessRuleException("Pipeline stage '${stage.code}' is inactive")
-        }
+        val pipeline = pipelineStageService.resolvePipeline(organizationId, request.pipelineId)
+        validateStage(stage, pipeline.id)
         if (stage.isWon || stage.isLost) {
             throw BusinessRuleException("New opportunities must start in a non-terminal stage")
         }
@@ -100,14 +101,23 @@ class OpportunityService(
         customerId: UUID?,
         stageId: UUID?,
         ownerUserId: UUID?,
-    ): List<Opportunity> =
-        when {
-            status != null -> opportunityRepository.findByOrganizationIdAndStatus(organizationId, status)
-            customerId != null -> opportunityRepository.findByOrganizationIdAndCustomerId(organizationId, customerId)
-            stageId != null -> opportunityRepository.findByOrganizationIdAndStageId(organizationId, stageId)
-            ownerUserId != null -> opportunityRepository.findByOrganizationIdAndOwnerUserId(organizationId, ownerUserId)
-            else -> opportunityRepository.findByOrganizationId(organizationId)
-        }
+        pipelineId: UUID? = null,
+    ): List<Opportunity> {
+        val pipeline = pipelineStageService.resolvePipeline(organizationId, pipelineId)
+        return opportunityRepository.findInPipeline(organizationId, pipeline.id, status, customerId, stageId, ownerUserId)
+    }
+
+    fun response(opportunity: Opportunity): OpportunityResponse =
+        OpportunityResponse.from(opportunity, pipelineStageService.getStage(opportunity.stageId, opportunity.organizationId).pipeline)
+
+    fun responses(
+        opportunities: List<Opportunity>,
+        organizationId: UUID,
+    ): List<OpportunityResponse> {
+        if (opportunities.isEmpty()) return emptyList()
+        val pipelines = pipelineStageService.pipelinesByStage(organizationId, opportunities.map { it.stageId }.distinct())
+        return opportunities.map { OpportunityResponse.from(it, pipelines.getValue(it.stageId)) }
+    }
 
     @Transactional(readOnly = true)
     fun listStageHistory(
@@ -151,7 +161,8 @@ class OpportunityService(
         val previousStageId = o.stageId
         val stage = request.stageId?.takeIf { it != previousStageId }?.let { pipelineStageService.getStage(it, organizationId) }
         if (stage != null) {
-            if (!stage.isActive) throw BusinessRuleException("Pipeline stage '${stage.code}' is inactive")
+            val previousPipeline = pipelineStageService.getStage(previousStageId, organizationId).pipeline
+            validateStage(stage, previousPipeline.id)
             if (stage.isWon || stage.isLost) {
                 throw BusinessRuleException("Use the close endpoint to move into a terminal stage")
             }
@@ -192,6 +203,8 @@ class OpportunityService(
         }
         val previousStageId = o.stageId
         val stage = pipelineStageService.getStage(request.stageId, organizationId)
+        val previousPipeline = pipelineStageService.getStage(previousStageId, organizationId).pipeline
+        validateStage(stage, previousPipeline.id)
         if (!stage.isWon && !stage.isLost) {
             throw BusinessRuleException("Closing stage must be flagged is_won or is_lost")
         }
@@ -208,6 +221,31 @@ class OpportunityService(
             )
         if (stage.id != previousStageId) recordStage(closed, previousStageId, stage, userId)
         return closed
+    }
+
+    /** An open opportunity can transfer to a non-terminal stage in another active pipeline. */
+    @Transactional
+    fun moveToPipeline(
+        id: UUID,
+        request: MoveOpportunityPipelineRequest,
+        organizationId: UUID,
+        userId: UUID,
+    ): Opportunity {
+        val opportunity = lockOpportunity(id, organizationId)
+        if (opportunity.status != OpportunityStatus.OPEN) {
+            throw BusinessRuleException("Only open opportunities can move to another pipeline")
+        }
+        val previousStageId = opportunity.stageId
+        val previousStage = pipelineStageService.getStage(previousStageId, organizationId)
+        val destination = pipelineStageService.resolvePipeline(organizationId, request.pipelineId)
+        val stage = pipelineStageService.getStage(request.stageId, organizationId)
+        validateStage(stage, destination.id)
+        if (destination.id == previousStage.pipeline.id || stage.isWon || stage.isLost) {
+            throw BusinessRuleException("Choose an open stage in another pipeline")
+        }
+        val moved = opportunityRepository.save(opportunity.copy(stageId = stage.id))
+        recordStage(moved, previousStageId, stage, userId)
+        return moved
     }
 
     @Transactional
@@ -235,6 +273,15 @@ class OpportunityService(
     ): Opportunity =
         opportunityRepository.findByIdAndOrganizationId(id, organizationId)
             ?: throw ResourceNotFoundException("Opportunity not found: $id")
+
+    private fun validateStage(
+        stage: PipelineStage,
+        pipelineId: UUID,
+    ) {
+        if (stage.pipeline.id != pipelineId) throw BusinessRuleException("Pipeline stage belongs to a different pipeline")
+        if (!stage.pipeline.isActive) throw BusinessRuleException("Pipeline '${stage.pipeline.name}' is inactive")
+        if (!stage.isActive) throw BusinessRuleException("Pipeline stage '${stage.code}' is inactive")
+    }
 
     private fun recordStage(
         opportunity: Opportunity,

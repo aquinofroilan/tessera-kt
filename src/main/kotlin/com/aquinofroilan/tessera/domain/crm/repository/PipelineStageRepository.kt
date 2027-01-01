@@ -1,6 +1,7 @@
 package com.aquinofroilan.tessera.domain.crm.repository
 
 import com.aquinofroilan.tessera.domain.crm.model.PipelineStage
+import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.stereotype.Repository
 import java.util.Optional
@@ -8,15 +9,20 @@ import java.util.UUID
 
 @Repository
 interface PipelineStageRepository : JpaRepository<PipelineStage, UUID> {
-    fun findByOrganizationIdOrderBySortOrderAsc(organizationId: UUID): List<PipelineStage>
+    @EntityGraph(attributePaths = ["pipeline"])
+    override fun findById(id: UUID): Optional<PipelineStage>
 
-    fun findByOrganizationIdAndIsActiveOrderBySortOrderAsc(
-        organizationId: UUID,
-        isActive: Boolean,
-    ): List<PipelineStage>
+    @EntityGraph(attributePaths = ["pipeline"])
+    fun findByPipelineIdOrderBySortOrderAscIdAsc(pipelineId: UUID): List<PipelineStage>
 
-    fun findByOrganizationIdAndCode(
-        organizationId: UUID,
+    fun existsByPipelineIdAndCode(
+        pipelineId: UUID,
         code: String,
-    ): Optional<PipelineStage>
+    ): Boolean
+
+    @EntityGraph(attributePaths = ["pipeline"])
+    fun findByOrganizationIdAndIdIn(
+        organizationId: UUID,
+        ids: Collection<UUID>,
+    ): List<PipelineStage>
 }

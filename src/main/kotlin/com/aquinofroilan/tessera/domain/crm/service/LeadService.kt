@@ -140,6 +140,7 @@ class LeadService(
                     customerId = request.customerId,
                     primaryContactId = request.primaryContactId,
                     stageId = request.stageId,
+                    pipelineId = request.pipelineId,
                     amount = request.amount,
                     currency = request.currency,
                     expectedCloseDate = request.expectedCloseDate,

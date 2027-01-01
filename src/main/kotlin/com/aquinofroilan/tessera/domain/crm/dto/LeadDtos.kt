@@ -36,6 +36,7 @@ data class UpdateLeadRequest(
 )
 
 data class ConvertLeadRequest(
+    val pipelineId: UUID? = null,
     @field:NotNull(message = "Customer ID is required for conversion")
     val customerId: UUID,
     val primaryContactId: UUID? = null,
