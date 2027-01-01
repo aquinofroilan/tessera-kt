@@ -74,7 +74,9 @@ class PurchaseRequestService(
                 justification = request.justification,
                 lines = lines,
                 requestedBy = requestedBy,
-            )
+            ).also { purchaseRequest ->
+                purchaseRequest.lines.forEach { it.purchaseRequest = purchaseRequest }
+            }
         }
     }
 
